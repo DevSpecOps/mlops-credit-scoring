@@ -8,8 +8,8 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  API_IMAGE: devspecops/credit-scoring-api
-  FRONTEND_IMAGE: devspecops/credit-scoring-frontend
+  API_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-api
+  FRONTEND_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-frontend
 
 jobs:
   # Stage 1: Linting, Unit & Integration Tests (Pytest)
@@ -75,16 +75,29 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Tag and Push images with commit SHA to GHCR
+      - name: Build and Push Backend API to GHCR
         if: github.event_name != 'pull_request'
-        run: |
-          docker tag credit-api:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
-          docker tag credit-api:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
-          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
-          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.api
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
 
-          docker tag credit-frontend:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
-          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+      - name: Build and Push Frontend UI to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.frontend
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
 
   # Stage 3: Real Kubernetes Deployment (Staging) + Smoke Tests
   deploy-staging:
