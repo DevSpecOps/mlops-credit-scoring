@@ -8,8 +8,8 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  API_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-api
-  FRONTEND_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-frontend
+  API_IMAGE: devspecops/credit-scoring-api
+  FRONTEND_IMAGE: devspecops/credit-scoring-frontend
 
 jobs:
   # Stage 1: Linting, Unit & Integration Tests (Pytest)
