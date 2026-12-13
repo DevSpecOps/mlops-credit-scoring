@@ -25,7 +25,7 @@ spec:
     spec:
       containers:
         - name: scoring-api
-          image: credit-api:v2
+          image: credit-api:v3
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
@@ -53,3 +53,51 @@ spec:
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: credit-scoring-frontend
+  labels:
+    app: credit-scoring-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: credit-scoring-frontend
+  template:
+    metadata:
+      labels:
+        app: credit-scoring-frontend
+    spec:
+      containers:
+        - name: scoring-frontend
+          image: credit-frontend:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8501
+          env:
+            - name: API_URL
+              value: "http://credit-scoring-service:80"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-scoring-frontend-service
+  labels:
+    app: credit-scoring-frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: credit-scoring-frontend
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8501
