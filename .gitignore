@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# DVC & Heavy Model Weights
+/data/
+/models/*.pth
+.dvc/cache/
+.dvc/tmp/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfvars
+.terraform.lock.hcl
+
+# Jupyter & OS
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

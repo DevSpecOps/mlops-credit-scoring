@@ -1,0 +1,22 @@
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+COPY requirements-monitoring.txt .
+
+RUN pip install --upgrade pip && \
+    pip install --user --no-cache-dir torch==2.1.1 torchvision==0.16.1 --extra-index-url https://pytorch.org/whl/cpu && \
+    pip install --user --no-cache-dir -r requirements-monitoring.txt
+
+FROM python:3.11-slim
+WORKDIR /app
+
+COPY --from=builder /root/.local /root/.local
+ENV PATH=/root/.local/bin:$PATH
+
+RUN pip uninstall -y pydantic && \
+    pip install --user --no-cache-dir pydantic==1.10.14 && \
+    pip install --user --no-cache-dir --upgrade --no-deps onnx==1.17.0
+
+COPY scripts/ ./scripts/
+
+CMD ["sh", "-c", "python scripts/model_training/train_nn.py && python scripts/model_training/onnx_conversion.py && python scripts/model_training/benchmark.py"]

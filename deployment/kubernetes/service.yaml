@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-scoring-service
+  labels:
+    app: credit-scoring-api
+spec:
+  type: ClusterIP
+  selector:
+    app: credit-scoring-api
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8000

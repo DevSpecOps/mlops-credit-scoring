@@ -1,0 +1,6 @@
+{
+  "dataset_drift_detected": false,
+  "drifted_features_share": 0.5,
+  "threshold": 0.2,
+  "retraining_required": true
+}

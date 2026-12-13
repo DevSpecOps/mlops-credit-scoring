@@ -1,0 +1,5 @@
+[core]
+    remote = yandex-s3
+['remote "yandex-s3"']
+    url = s3://credit-scoring-mlops-production-bucket/dvc-store
+    endpointurl = https://yandexcloud.net

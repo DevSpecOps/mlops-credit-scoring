@@ -1,0 +1,24 @@
+stages:
+  train:
+    cmd: python scripts/model_training/train_nn.py
+    deps:
+      - scripts/model_training/train_nn.py
+    outs:
+      - models/credit_nn.pth
+      - models/scaler.pkl
+
+  convert_onnx:
+    cmd: python scripts/model_training/onnx_conversion.py
+    deps:
+      - scripts/model_training/onnx_conversion.py
+      - models/credit_nn.pth
+    outs:
+      - models/model.onnx
+
+  benchmark_quantize:
+    cmd: python scripts/model_training/benchmark.py
+    deps:
+      - scripts/model_training/benchmark.py
+      - models/model.onnx
+    outs:
+      - models/model_quantized.onnx

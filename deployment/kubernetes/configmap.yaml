@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scoring-api-config
+  labels:
+    app: credit-scoring-api
+data:
+  MODEL_PATH: "models/model_quantized.onnx"
+  SCALER_PATH: "models/scaler.pkl"
+  LOG_LEVEL: "info"
+  ENVIRONMENT: "production"
