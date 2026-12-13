@@ -3,16 +3,16 @@ terraform {
   required_providers {
     yandex = {
       source  = "yandex-cloud/yandex"
-      version = "~> 0.105.0"
+      version = "~> 0.130.0"
     }
   }
 
-  # Remote State stored in S3-compatible Object Storage
+  # Pre-provisioned S3 bucket dedicated exclusively to Terraform remote state
   backend "s3" {
     endpoints = {
       s3 = "https://yandexcloud.net"
     }
-    bucket                      = "credit-scoring-tfstate-bucket"
+    bucket                      = "credit-scoring-tfstate-remote"
     region                      = "ru-central1"
     key                         = "staging/terraform.tfstate"
     skip_region_validation      = true
@@ -28,9 +28,20 @@ provider "yandex" {
   zone      = var.zone
 }
 
-variable "cloud_id" { default = "b1g00000000000000000" }
-variable "folder_id" { default = "b1g11111111111111111" }
-variable "zone" { default = "ru-central1-a" }
+variable "cloud_id" {
+  type        = string
+  description = "Yandex Cloud ID (pass via TF_VAR_cloud_id or terraform.tfvars)"
+}
+
+variable "folder_id" {
+  type        = string
+  description = "Yandex Cloud Folder ID (pass via TF_VAR_folder_id or terraform.tfvars)"
+}
+
+variable "zone" {
+  type    = string
+  default = "ru-central1-a"
+}
 
 module "network" {
   source      = "../../modules/network"
@@ -59,4 +70,8 @@ module "monitoring" {
   source      = "../../modules/monitoring"
   environment = "staging"
   folder_id   = var.folder_id
+}
+
+output "kubeconfig_command" {
+  value = "yc managed-kubernetes cluster get-credentials ${module.kubernetes.cluster_id} --external"
 }

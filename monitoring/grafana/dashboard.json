@@ -1,42 +1,65 @@
 {
-  "title": "Credit Scoring MLOps Dashboard",
+  "title": "Credit Scoring Full-Stack MLOps Dashboard",
   "uid": "credit-scoring-prod",
   "timezone": "browser",
   "schemaVersion": 38,
   "panels": [
     {
       "id": 1,
-      "title": "Prediction Request Rate (RPS)",
+      "title": "Prediction Request Rate by Decision & Variant (A/B)",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(credit_scoring_predictions_total[1m])) by (decision)",
-          "legendFormat": "{{decision}}"
+          "expr": "sum(rate(credit_scoring_predictions_total[1m])) by (decision, model_variant)",
+          "legendFormat": "{{decision}} ({{model_variant}})"
         }
       ]
     },
     {
       "id": 2,
-      "title": "Inference Latency (p50 / p95 / p99)",
+      "title": "Inference Latency (p50 / p95)",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le))",
-          "legendFormat": "p95 Latency"
+          "expr": "histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
+          "legendFormat": "p95 ({{model_variant}})"
         },
         {
-          "expr": "histogram_quantile(0.50, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le))",
-          "legendFormat": "p50 Latency"
+          "expr": "histogram_quantile(0.50, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
+          "legendFormat": "p50 ({{model_variant}})"
         }
       ]
     },
     {
       "id": 3,
-      "title": "Default Probability Distribution",
-      "type": "histogram",
+      "title": "Container CPU Usage (Cores)",
+      "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(credit_scoring_default_probability_bucket[5m])) by (le)"
+          "expr": "sum(rate(container_cpu_usage_seconds_total{container=\"scoring-api\"}[5m])) by (pod)",
+          "legendFormat": "{{pod}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Container Memory Working Set (MB)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum(container_memory_working_set_bytes{container=\"scoring-api\"}) by (pod) / 1024 / 1024",
+          "legendFormat": "{{pod}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "HPA Active Replicas vs Desired Replicas",
+      "type": "stat",
+      "targets": [
+        {
+          "expr": "kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=\"credit-scoring-hpa\"}",
+          "legendFormat": "Current Replicas"
         }
       ]
     }

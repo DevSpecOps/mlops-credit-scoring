@@ -6,7 +6,22 @@ rule_files:
   - "alerts.yml"
 
 scrape_configs:
+  # 1. Application & ML Metrics (FastAPI + ONNX Runtime)
   - job_name: "credit-scoring-api"
     metrics_path: "/metrics"
     static_configs:
-      - targets: ["credit-scoring-service.default.svc.cluster.local:80"]
+      - targets: ["credit-scoring-service.production.svc.cluster.local:80"]
+
+  # 2. Infrastructure Node Metrics (CPU, RAM, Disk, Network)
+  - job_name: "node-exporter"
+    kubernetes_sd_configs:
+      - role: endpoints
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_name]
+        action: keep
+        regex: prometheus-node-exporter
+
+  # 3. Kubernetes Cluster State Metrics (Deployments, HPA, Pod Restarts)
+  - job_name: "kube-state-metrics"
+    static_configs:
+      - targets: ["kube-state-metrics.monitoring.svc.cluster.local:8080"]

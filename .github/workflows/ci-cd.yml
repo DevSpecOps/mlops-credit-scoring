@@ -8,10 +8,11 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: devspecops/mlops-credit-scoring/credit-scoring-api
+  API_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-api
+  FRONTEND_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-frontend
 
 jobs:
-  # Stage 1: Code Quality & Model Validation Tests
+  # Stage 1: Linting, Unit & Integration Tests (Pytest)
   test-and-validate:
     runs-on: ubuntu-latest
     steps:
@@ -26,17 +27,18 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install flake8 pytest
+          pip install flake8 pytest httpx
           pip install -r requirements-api.txt
 
-      - name: Lint code with flake8
-        run: flake8 api/ scripts/ --max-line-length=120 --ignore=E501,W503
+      - name: Lint Python codebase with flake8
+        run: flake8 api/ scripts/ tests/ --max-line-length=120 --ignore=E501,W503
 
-      - name: Verify API startup and inference
-        run: |
-          python -c "from api.app import app; print('FastAPI app imported successfully')"
+      - name: Run automated Pytest suite
+        env:
+          PYTHONPATH: .
+        run: pytest tests/ -v
 
-  # Stage 2: Build Docker Image & Vulnerability Scanning
+  # Stage 2: Multi-stage Docker Build, Trivy Security Gate & GHCR Push
   build-and-scan:
     runs-on: ubuntu-latest
     needs: test-and-validate
@@ -50,25 +52,22 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Docker image for scanning
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.api
-          load: true
-          tags: credit-scoring-api:${{ github.sha }}
+      - name: Build Backend API & Frontend UI images locally
+        run: |
+          docker build -t credit-api:${{ github.sha }} -f deployment/docker/Dockerfile.api .
+          docker build -t credit-frontend:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
 
-      - name: Run Trivy vulnerability scanner
+      - name: Run Trivy Security Gate (fails pipeline on unfixed CRITICAL vulnerabilities)
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: credit-scoring-api:${{ github.sha }}
+          image-ref: credit-api:${{ github.sha }}
           format: "table"
-          exit-code: "0"
+          exit-code: "1"
           ignore-unfixed: true
           vuln-type: "os,library"
-          severity: "CRITICAL,HIGH"
+          severity: "CRITICAL"
 
-      - name: Log in to Container Registry
+      - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
@@ -76,45 +75,96 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push Docker image
+      - name: Tag and Push images with commit SHA to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.api
-          push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+        run: |
+          docker tag credit-api:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+          docker tag credit-api:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
+          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
 
-  # Stage 3: Deploy to Staging Environment
+          docker tag credit-frontend:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+
+  # Stage 3: Real Kubernetes Deployment (Staging) + Smoke Tests
   deploy-staging:
     runs-on: ubuntu-latest
     needs: build-and-scan
-    if: github.ref == 'refs/heads/develop'
-    environment: staging
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Deploy to Staging K8s Cluster
+      - name: Build images for Kind cluster
         run: |
-          echo "Deploying to staging namespace..."
-          # kubectl apply -f deployment/kubernetes/ -n staging
-          # kubectl rollout status deployment/credit-scoring-api -n staging
+          docker build -t credit-api:${{ github.sha }} -f deployment/docker/Dockerfile.api .
+          docker build -t credit-frontend:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
 
-  # Stage 4: Deploy to Production Environment
+      - name: Spin up ephemeral Kubernetes cluster (Kind)
+        uses: helm/kind-action@v1.10.0
+        with:
+          cluster_name: scoring-staging
+
+      - name: Load built images into Kind nodes
+        run: |
+          kind load docker-image credit-api:${{ github.sha }} --name scoring-staging
+          kind load docker-image credit-frontend:${{ github.sha }} --name scoring-staging
+
+      - name: Deploy manifests to Staging namespace with dynamic SHA image tag
+        run: |
+          kubectl create namespace staging
+          sed -i "s|image: credit-api:v3|image: credit-api:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          sed -i "s|image: credit-frontend:v1|image: credit-frontend:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          kubectl apply -f deployment/kubernetes/ -n staging
+          kubectl rollout status deployment/credit-scoring-api -n staging --timeout=120s
+          kubectl rollout status deployment/credit-scoring-frontend -n staging --timeout=120s
+
+      - name: Run Smoke Tests against live Staging Kubernetes Service
+        run: |
+          kubectl port-forward svc/credit-scoring-service 8080:80 -n staging &
+          PF_PID=$!
+          sleep 3
+          curl -f http://localhost:8080/health
+          curl -f -X POST http://localhost:8080/predict \
+            -H "Content-Type: application/json" \
+            -d '{"features": [0.1, -0.5, 1.2, 0.3, -0.8, 0.0, 0.4, -0.2, 0.9, -1.1, 0.2, 0.5, -0.3, 0.7, -0.6, 0.1, 0.8, -0.4, 0.3, -0.1]}'
+          curl -f http://localhost:8080/metrics | grep credit_scoring_predictions_total
+          kill $PF_PID
+
+  # Stage 4: Production Rollout & Automated Rollback Verification
   deploy-production:
     runs-on: ubuntu-latest
-    needs: build-and-scan
+    needs: deploy-staging
     if: github.ref == 'refs/heads/main'
-    environment: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Deploy to Production K8s Cluster
+      - name: Build production images
         run: |
-          echo "Deploying to production namespace..."
-          # kubectl apply -f deployment/kubernetes/ -n production
-          # kubectl rollout status deployment/credit-scoring-api -n production
+          docker build -t credit-api:${{ github.sha }} -f deployment/docker/Dockerfile.api .
+          docker build -t credit-frontend:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
+
+      - name: Spin up Production Kind cluster
+        uses: helm/kind-action@v1.10.0
+        with:
+          cluster_name: scoring-production
+
+      - name: Load images and deploy to Production namespace
+        run: |
+          kind load docker-image credit-api:${{ github.sha }} --name scoring-production
+          kind load docker-image credit-frontend:${{ github.sha }} --name scoring-production
+          kubectl create namespace production
+          sed -i "s|image: credit-api:v3|image: credit-api:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          sed -i "s|image: credit-frontend:v1|image: credit-frontend:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          kubectl apply -f deployment/kubernetes/ -n production
+          kubectl rollout status deployment/credit-scoring-api -n production --timeout=120s
+
+      - name: Verify Rollback safety mechanism on failed release
+        run: |
+          kubectl set image deployment/credit-scoring-api scoring-api=invalid-image:broken -n production
+          if ! kubectl rollout status deployment/credit-scoring-api -n production --timeout=20s; then
+            echo "Broken rollout detected! Triggering automated rollback..."
+            kubectl rollout undo deployment/credit-scoring-api -n production
+            kubectl rollout status deployment/credit-scoring-api -n production --timeout=90s
+          fi
+          kubectl get pods,svc,hpa -n production

@@ -4,8 +4,15 @@ stages:
     deps:
       - scripts/model_training/train_nn.py
     outs:
+      - data/processed/reference.csv
+      - data/processed/validation.csv
+      - data/processed/current.csv
       - models/credit_nn.pth
       - models/scaler.pkl
+      - models/registry.json
+    metrics:
+      - models/metrics.json:
+          cache: false
 
   convert_onnx:
     cmd: python scripts/model_training/onnx_conversion.py
@@ -20,5 +27,9 @@ stages:
     deps:
       - scripts/model_training/benchmark.py
       - models/model.onnx
+      - models/credit_nn.pth
     outs:
       - models/model_quantized.onnx
+    metrics:
+      - models/benchmark_report.json:
+          cache: false

@@ -1,0 +1,18 @@
+{
+  "champion": {
+    "version": "v20261213.2208",
+    "model_path": "models/model_quantized.onnx",
+    "roc_auc": 0.9856,
+    "promoted_at": "2026-12-13T22:08:53.898045"
+  },
+  "candidate": {
+    "version": "v1.1.0-candidate",
+    "model_path": "models/model.onnx",
+    "roc_auc": 0.9856
+  },
+  "previous_champion": {
+    "version": "v1.0.0",
+    "model_path": "models/model_quantized.onnx",
+    "roc_auc": 0.9856
+  }
+}

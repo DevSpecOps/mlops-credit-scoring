@@ -15,14 +15,34 @@ variable "enable_gpu_nodes" {
   default = false
 }
 
+# Dedicated Service Account for K8s Control Plane & Nodes (Least Privilege)
 resource "yandex_iam_service_account" "k8s_sa" {
-  name      = "k8s-sa-${var.environment}"
-  folder_id = var.folder_id
+  name        = "k8s-sa-${var.environment}"
+  description = "Service account for Managed Kubernetes cluster and worker nodes"
+  folder_id   = var.folder_id
 }
 
-resource "yandex_resourcemanager_folder_iam_member" "k8s_editor" {
+resource "yandex_resourcemanager_folder_iam_member" "k8s_agent" {
   folder_id = var.folder_id
-  role      = "editor"
+  role      = "k8s.clusters.agent"
+  member    = "serviceAccount:${yandex_iam_service_account.k8s_sa.id}"
+}
+
+resource "yandex_resourcemanager_folder_iam_member" "vpc_public_admin" {
+  folder_id = var.folder_id
+  role      = "vpc.publicAdmin"
+  member    = "serviceAccount:${yandex_iam_service_account.k8s_sa.id}"
+}
+
+resource "yandex_resourcemanager_folder_iam_member" "cr_puller" {
+  folder_id = var.folder_id
+  role      = "container-registry.images.puller"
+  member    = "serviceAccount:${yandex_iam_service_account.k8s_sa.id}"
+}
+
+resource "yandex_resourcemanager_folder_iam_member" "kms_encrypter" {
+  folder_id = var.folder_id
+  role      = "kms.keys.encrypterDecrypter"
   member    = "serviceAccount:${yandex_iam_service_account.k8s_sa.id}"
 }
 
@@ -33,11 +53,12 @@ resource "yandex_kms_symmetric_key" "k8s_kms" {
 }
 
 resource "yandex_kubernetes_cluster" "credit_scoring" {
-  name       = "credit-scoring-${var.environment}"
-  network_id = var.network_id
+  name            = "credit-scoring-${var.environment}"
+  network_id      = var.network_id
+  release_channel = "REGULAR"
 
   master {
-    version   = "1.28"
+    version   = "1.31"
     public_ip = true
     master_location {
       zone      = var.zone
@@ -53,10 +74,14 @@ resource "yandex_kubernetes_cluster" "credit_scoring" {
     key_id = yandex_kms_symmetric_key.k8s_kms.id
   }
 
-  depends_on = [yandex_resourcemanager_folder_iam_member.k8s_editor]
+  depends_on = [
+    yandex_resourcemanager_folder_iam_member.k8s_agent,
+    yandex_resourcemanager_folder_iam_member.vpc_public_admin,
+    yandex_resourcemanager_folder_iam_member.cr_puller,
+    yandex_resourcemanager_folder_iam_member.kms_encrypter
+  ]
 }
 
-# CPU Node Group for inference API and system workloads
 resource "yandex_kubernetes_node_group" "cpu_nodes" {
   cluster_id = yandex_kubernetes_cluster.credit_scoring.id
   name       = "cpu-nodes-${var.environment}"
@@ -90,7 +115,6 @@ resource "yandex_kubernetes_node_group" "cpu_nodes" {
   }
 }
 
-# GPU Node Group for heavy model retraining workloads
 resource "yandex_kubernetes_node_group" "gpu_nodes" {
   count      = var.enable_gpu_nodes ? 1 : 0
   cluster_id = yandex_kubernetes_cluster.credit_scoring.id
@@ -127,3 +151,4 @@ resource "yandex_kubernetes_node_group" "gpu_nodes" {
 }
 
 output "cluster_id" { value = yandex_kubernetes_cluster.credit_scoring.id }
+output "cluster_external_endpoint" { value = yandex_kubernetes_cluster.credit_scoring.master[0].external_v4_endpoint }

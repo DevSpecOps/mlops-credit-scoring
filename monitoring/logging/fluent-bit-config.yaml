@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluent-bit-config
+  namespace: monitoring
+data:
+  fluent-bit.conf: |
+    [SERVICE]
+        Flush         5
+        Log_Level     info
+        Daemon        off
+        Parsers_File  parsers.conf
+
+    [INPUT]
+        Name              tail
+        Tag               kube.*
+        Path              /var/log/containers/credit-scoring-*.log
+        Parser            docker
+        DB                /var/log/flb_kube.db
+        Mem_Buf_Limit     10MB
+        Skip_Long_Lines   On
+
+    [FILTER]
+        Name                kubernetes
+        Match               kube.*
+        Kube_URL            https://default.svc
+        Merge_Log           On
+        Keep_Log            Off
+
+    # Output 1: Grafana Loki for real-time log search & dashboards
+    [OUTPUT]
+        Name        loki
+        Match       kube.*
+        Host        loki.monitoring.svc.cluster.local
+        Port        3100
+        Labels      job=credit-scoring-k8s, env=production
+
+    # Output 2: Yandex Cloud Logging Group (provisioned by Terraform monitoring module)
+    [OUTPUT]
+        Name        yc-logging
+        Match       kube.*
+        group_id    ${YC_LOG_GROUP_ID}
+        resource_type credit-scoring-api
+        authorization instance-service-account
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluent-bit-logger
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: fluent-bit-logger
+  template:
+    metadata:
+      labels:
+        app: fluent-bit-logger
+    spec:
+      containers:
+        - name: fluent-bit
+          image: cr.yandex/yc/fluent-bit-plugin-yandex:v1.0.3-fluent-bit-2.1.4
+          env:
+            - name: YC_LOG_GROUP_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: scoring-api-config
+                  key: YC_LOG_GROUP_ID
+                  optional: true
+          volumeMounts:
+            - name: varlog
+              mountPath: /var/log
+            - name: config
+              mountPath: /fluent-bit/etc/
+      volumes:
+        - name: varlog
+          hostPath:
+            path: /var/log
+        - name: config
+          configMap:
+            name: fluent-bit-config

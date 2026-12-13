@@ -2,7 +2,7 @@ groups:
   - name: credit_scoring_alerts
     rules:
       - alert: HighInferenceLatency
-        expr: histogram_quantile(0.95, rate(credit_scoring_inference_latency_seconds_bucket[5m])) > 0.1
+        expr: histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le)) > 0.1
         for: 2m
         labels:
           severity: warning
@@ -20,10 +20,28 @@ groups:
           description: "Prometheus cannot scrape metrics from credit-scoring-api pods."
 
       - alert: HighRejectRateAnomaly
-        expr: rate(credit_scoring_predictions_total{decision="REJECT"}[10m]) / rate(credit_scoring_predictions_total[10m]) > 0.85
+        expr: sum(rate(credit_scoring_predictions_total{decision="REJECT"}[10m])) / sum(rate(credit_scoring_predictions_total[10m])) > 0.85
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: "Abnormal credit rejection rate (>85%)"
           description: "Potential data drift or upstream feature pipeline issue detected."
+
+      - alert: HighPodCPUUsage
+        expr: sum(rate(container_cpu_usage_seconds_total{container="scoring-api"}[5m])) by (pod) > 0.45
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on scoring-api pod"
+          description: "Pod CPU usage is approaching 500m limit; verify HPA scaling."
+
+      - alert: PodCrashLooping
+        expr: increase(kube_pod_container_status_restarts_total{container="scoring-api"}[15m]) > 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scoring API container is crash-looping"
+          description: "Container restarted more than 2 times in the last 15 minutes."

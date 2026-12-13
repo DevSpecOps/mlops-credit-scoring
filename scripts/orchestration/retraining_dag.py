@@ -3,46 +3,26 @@ from airflow import DAG
 from airflow.operators.python import PythonOperator, ShortCircuitOperator
 from airflow.providers.cncf.kubernetes.operators.kubernetes_pod import KubernetesPodOperator
 from airflow.models import Variable
+from scripts.orchestration.dag_tasks import (
+    check_drift_callable,
+    validate_and_compare_callable,
+    promote_model_callable
+)
+
+REGISTRY_IMAGE = "ghcr.io/devspecops/mlops-credit-scoring/credit-scoring-trainer:latest"
 
 default_args = {
     "owner": "mlops-team",
     "depends_on_past": False,
-    "start_date": datetime(2025, 1, 1),
+    "start_date": datetime(2026, 1, 1),
     "retries": 2,
     "retry_delay": timedelta(minutes=5),
 }
 
-
-def check_drift_callable(**context) -> bool:
-    """Evaluates data drift using Evidently AI. Returns True if retraining is needed."""
-    import sys
-    sys.path.append("/opt/airflow/dags/repo")
-    from monitoring.evidently.drift_detection import run_drift_check
-
-    retrain_needed = run_drift_check(threshold=0.15)
-    print(f"Drift check completed. Retraining required: {retrain_needed}")
-    return retrain_needed
-
-
-def validate_candidate_model(**context):
-    """Validates newly trained ONNX model metrics before promoting to production."""
-    import onnxruntime as ort
-    import numpy as np
-
-    sess = ort.InferenceSession("models/model_quantized.onnx", providers=["CPUExecutionProvider"])
-    dummy_input = np.random.randn(10, 20).astype(np.float32)
-    outputs = sess.run(None, {sess.get_inputs()[0].name: dummy_input})
-
-    assert outputs[0].shape == (10, 1), "Unexpected model output shape"
-    assert not np.isnan(outputs[0]).any(), "Model produced NaN predictions"
-    print("Candidate ONNX model validation passed successfully.")
-    return {"model_version": datetime.utcnow().strftime("%Y%m%d%H%M%S")}
-
-
 with DAG(
     dag_id="credit_scoring_retraining",
     default_args=default_args,
-    description="Automated MLOps retraining pipeline triggered by data drift",
+    description="Closed-loop MLOps retraining pipeline: Drift -> Train -> Validate -> Promote -> Deploy -> Verify",
     schedule_interval=timedelta(weeks=1),
     catchup=False,
     tags=["mlops", "credit-scoring", "retraining"],
@@ -55,36 +35,59 @@ with DAG(
 
     retrain_model = KubernetesPodOperator(
         task_id="retrain_and_quantize_model",
-        namespace="default",
-        image="credit-trainer:local",
+        namespace="production",
+        image=REGISTRY_IMAGE,
         cmds=["sh", "-c"],
         arguments=[
+            "dvc pull -R || true && "
             "python scripts/model_training/train_nn.py && "
             "python scripts/model_training/onnx_conversion.py && "
-            "python scripts/model_training/benchmark.py"
+            "python scripts/model_training/benchmark.py && "
+            "dvc push || true"
         ],
         name="credit-scoring-retrain-pod",
         is_delete_operator_pod=True,
         get_logs=True,
         env_vars={
+            "PYTHONPATH": "/app",
             "DVC_REMOTE_URL": Variable.get("dvc_remote_url", default_var="s3://credit-scoring-mlops-production-bucket")
         },
     )
 
     validate_model = PythonOperator(
         task_id="validate_candidate_model",
-        python_callable=validate_candidate_model,
+        python_callable=validate_and_compare_callable,
     )
 
-    rollout_deployment = KubernetesPodOperator(
-        task_id="rollout_updated_api",
-        namespace="default",
+    promote_model = PythonOperator(
+        task_id="promote_and_register_model",
+        python_callable=promote_model_callable,
+    )
+
+    deploy_api = KubernetesPodOperator(
+        task_id="deploy_updated_api",
+        namespace="production",
         image="bitnami/kubectl:latest",
-        cmds=["kubectl"],
-        arguments=["rollout", "restart", "deployment/credit-scoring-api"],
-        name="credit-scoring-rollout-pod",
+        cmds=["sh", "-c"],
+        arguments=[
+            "kubectl set env deployment/credit-scoring-api MODEL_VERSION={{ ti.xcom_pull(task_ids='promote_and_register_model') }} -n production && "
+            "kubectl rollout restart deployment/credit-scoring-api -n production && "
+            "kubectl rollout status deployment/credit-scoring-api -n production --timeout=120s"
+        ],
+        name="credit-scoring-deploy-pod",
         is_delete_operator_pod=True,
         get_logs=True,
     )
 
-    detect_drift >> retrain_model >> validate_model >> rollout_deployment
+    verify_endpoint = KubernetesPodOperator(
+        task_id="verify_production_endpoint",
+        namespace="production",
+        image="curlimages/curl:8.5.0",
+        cmds=["sh", "-c"],
+        arguments=["curl -f http://cluster.local"],
+        name="credit-scoring-verify-pod",
+        is_delete_operator_pod=True,
+        get_logs=True,
+    )
+
+    detect_drift >> retrain_model >> validate_model >> promote_model >> deploy_api >> verify_endpoint
