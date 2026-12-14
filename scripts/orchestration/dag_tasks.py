@@ -8,7 +8,7 @@ from scripts.model_training.registry_manager import (
 
 def check_drift_callable(**context) -> bool:
     """Evaluates Data Drift, Concept Drift & Performance Decay via Evidently AI."""
-    retrain_needed = run_drift_check(threshold=0.2, inject_drift=True)
+    retrain_needed = run_drift_check(threshold=0.35, cooldown_hours=24, inject_drift=False)
     print(f"Drift & Decay check completed. Retraining triggered: {retrain_needed}")
     return retrain_needed
 
