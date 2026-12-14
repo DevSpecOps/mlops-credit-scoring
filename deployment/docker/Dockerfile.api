@@ -1,23 +1,26 @@
 FROM python:3.11-slim AS builder
+
 WORKDIR /build
 COPY requirements-api.txt .
-RUN pip install --upgrade pip && \
-    pip install --user --no-cache-dir -r requirements-api.txt
 
-FROM python:3.11-slim AS dvc-stage
-WORKDIR /app
-RUN pip install --no-cache-dir "dvc[s3]==3.28.0"
-COPY .dvc/ ./.dvc/
-COPY .dvcignore dvc.yaml ./
-COPY models/ ./models/
-# Pull versioned artifacts from S3 remote if credentials are present, otherwise use local DVC-tracked artifacts
-RUN dvc pull -q || echo "Using pre-synced DVC artifacts from build context"
+RUN pip install --upgrade pip "wheel>=0.46.2" && \
+    pip install --user --no-cache-dir -r requirements-api.txt
 
 FROM python:3.11-slim
 WORKDIR /app
+
+RUN pip install --no-cache-dir --upgrade pip "wheel>=0.46.2"
+
 COPY --from=builder /root/.local /root/.local
 ENV PATH=/root/.local/bin:$PATH
-COPY --from=dvc-stage /app/models ./models
+
+COPY .dvc/ ./.dvc/
+COPY .dvcignore dvc.yaml ./
 COPY api/ ./api/
+COPY models/ ./models/
+
 EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+
 CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,13 +1,20 @@
 FROM python:3.11-slim AS builder
+
 WORKDIR /build
 COPY requirements-frontend.txt .
-RUN pip install --upgrade pip && \
+
+RUN pip install --upgrade pip "wheel>=0.46.2" && \
     pip install --user --no-cache-dir -r requirements-frontend.txt
 
 FROM python:3.11-slim
 WORKDIR /app
+
+RUN pip install --no-cache-dir --upgrade pip "wheel>=0.46.2"
+
 COPY --from=builder /root/.local /root/.local
 ENV PATH=/root/.local/bin:$PATH
+
 COPY frontend/ ./frontend/
+
 EXPOSE 8501
 CMD ["streamlit", "run", "frontend/app.py", "--server.port=8501", "--server.address=0.0.0.0"]
