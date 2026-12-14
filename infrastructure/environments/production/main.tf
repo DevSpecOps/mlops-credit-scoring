@@ -7,10 +7,10 @@ terraform {
     }
   }
 
-  # Pre-provisioned S3 bucket dedicated exclusively to Terraform remote state
+  # Dedicated pre-provisioned bucket for Terraform remote state
   backend "s3" {
     endpoints = {
-      s3 = "https://yandexcloud.net"
+      s3 = "https://storage.yandexcloud.net"
     }
     bucket                      = "credit-scoring-tfstate-remote"
     region                      = "ru-central1"
@@ -30,17 +30,23 @@ provider "yandex" {
 
 variable "cloud_id" {
   type        = string
-  description = "Yandex Cloud ID (pass via TF_VAR_cloud_id or terraform.tfvars)"
+  description = "Yandex Cloud ID"
 }
 
 variable "folder_id" {
   type        = string
-  description = "Yandex Cloud Folder ID (pass via TF_VAR_folder_id or terraform.tfvars)"
+  description = "Yandex Cloud Folder ID"
 }
 
 variable "zone" {
   type    = string
   default = "ru-central1-a"
+}
+
+variable "kubernetes_version" {
+  type        = string
+  description = "Supported Managed Kubernetes version"
+  default     = "1.35"
 }
 
 module "network" {
@@ -56,14 +62,15 @@ module "storage" {
 }
 
 module "kubernetes" {
-  source            = "../../modules/kubernetes"
-  environment       = "production"
-  folder_id         = var.folder_id
-  zone              = var.zone
-  network_id        = module.network.network_id
-  subnet_id         = module.network.subnet_id
-  security_group_id = module.network.security_group_id
-  enable_gpu_nodes  = true
+  source             = "../../modules/kubernetes"
+  environment        = "production"
+  folder_id          = var.folder_id
+  zone               = var.zone
+  network_id         = module.network.network_id
+  subnet_id          = module.network.subnet_id
+  security_group_id  = module.network.security_group_id
+  kubernetes_version = var.kubernetes_version
+  enable_gpu_nodes   = true
 }
 
 module "monitoring" {

@@ -10,15 +10,19 @@ variable "zone" { type = string }
 variable "network_id" { type = string }
 variable "subnet_id" { type = string }
 variable "security_group_id" { type = string }
+variable "kubernetes_version" {
+  description = "Supported Yandex Managed Kubernetes version (REGULAR channel)"
+  type        = string
+  default     = "1.35"
+}
 variable "enable_gpu_nodes" {
   type    = bool
   default = false
 }
 
-# Dedicated Service Account for K8s Control Plane & Nodes (Least Privilege)
 resource "yandex_iam_service_account" "k8s_sa" {
   name        = "k8s-sa-${var.environment}"
-  description = "Service account for Managed Kubernetes cluster and worker nodes"
+  description = "Least-privilege SA for Managed Kubernetes cluster and nodes"
   folder_id   = var.folder_id
 }
 
@@ -40,6 +44,12 @@ resource "yandex_resourcemanager_folder_iam_member" "cr_puller" {
   member    = "serviceAccount:${yandex_iam_service_account.k8s_sa.id}"
 }
 
+resource "yandex_resourcemanager_folder_iam_member" "storage_viewer" {
+  folder_id = var.folder_id
+  role      = "storage.viewer"
+  member    = "serviceAccount:${yandex_iam_service_account.k8s_sa.id}"
+}
+
 resource "yandex_resourcemanager_folder_iam_member" "kms_encrypter" {
   folder_id = var.folder_id
   role      = "kms.keys.encrypterDecrypter"
@@ -58,7 +68,7 @@ resource "yandex_kubernetes_cluster" "credit_scoring" {
   release_channel = "REGULAR"
 
   master {
-    version   = "1.31"
+    version   = var.kubernetes_version
     public_ip = true
     master_location {
       zone      = var.zone
@@ -78,6 +88,7 @@ resource "yandex_kubernetes_cluster" "credit_scoring" {
     yandex_resourcemanager_folder_iam_member.k8s_agent,
     yandex_resourcemanager_folder_iam_member.vpc_public_admin,
     yandex_resourcemanager_folder_iam_member.cr_puller,
+    yandex_resourcemanager_folder_iam_member.storage_viewer,
     yandex_resourcemanager_folder_iam_member.kms_encrypter
   ]
 }
@@ -85,6 +96,7 @@ resource "yandex_kubernetes_cluster" "credit_scoring" {
 resource "yandex_kubernetes_node_group" "cpu_nodes" {
   cluster_id = yandex_kubernetes_cluster.credit_scoring.id
   name       = "cpu-nodes-${var.environment}"
+  version    = var.kubernetes_version
 
   instance_template {
     platform_id = "standard-v3"
@@ -119,6 +131,7 @@ resource "yandex_kubernetes_node_group" "gpu_nodes" {
   count      = var.enable_gpu_nodes ? 1 : 0
   cluster_id = yandex_kubernetes_cluster.credit_scoring.id
   name       = "gpu-nodes-${var.environment}"
+  version    = var.kubernetes_version
 
   instance_template {
     platform_id = "gpu-standard-v3"
