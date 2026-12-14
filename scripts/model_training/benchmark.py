@@ -119,7 +119,7 @@ def run_benchmarks():
     int8_kb = round(os.path.getsize(int8_path) / 1024, 2)
 
     report = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(), "git_commit": os.getenv("GIT_COMMIT", "local-dev"),
         "environment": {
             "cpu": platform.processor() or platform.machine(),
             "gpu": torch.cuda.get_device_name(0) if has_cuda else "skipped (CPU-only environment)",

@@ -1,5 +1,6 @@
 {
-  "timestamp": "2026-12-14T18:25:08.512475+00:00",
+  "timestamp": "2026-12-14T19:29:27.631471+00:00",
+  "git_commit": "local-dev",
   "environment": {
     "cpu": "x86_64",
     "gpu": "skipped (CPU-only environment)",
@@ -42,57 +43,57 @@
     "batch_1": {
       "pytorch": {
         "median_ms": 0.0483,
-        "p95_ms": 0.0837
+        "p95_ms": 0.0691
       },
       "onnx_fp32_cpu": {
-        "median_ms": 0.0087,
-        "p95_ms": 0.0275
+        "median_ms": 0.0084,
+        "p95_ms": 0.0131
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.012,
-        "p95_ms": 0.0213
+        "median_ms": 0.0119,
+        "p95_ms": 0.0166
       }
     },
     "batch_16": {
       "pytorch": {
-        "median_ms": 0.0614,
-        "p95_ms": 0.0773
+        "median_ms": 0.0638,
+        "p95_ms": 0.2376
       },
       "onnx_fp32_cpu": {
-        "median_ms": 0.0103,
-        "p95_ms": 0.0148
+        "median_ms": 0.0111,
+        "p95_ms": 0.047
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0104,
-        "p95_ms": 0.0217
+        "median_ms": 0.0146,
+        "p95_ms": 0.0207
       }
     },
     "batch_64": {
       "pytorch": {
-        "median_ms": 0.0654,
-        "p95_ms": 0.0788
+        "median_ms": 0.0681,
+        "p95_ms": 0.1321
       },
       "onnx_fp32_cpu": {
-        "median_ms": 0.0156,
-        "p95_ms": 0.0275
+        "median_ms": 0.0121,
+        "p95_ms": 0.0215
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0166,
-        "p95_ms": 0.0285
+        "median_ms": 0.0249,
+        "p95_ms": 0.0429
       }
     },
     "batch_256": {
       "pytorch": {
-        "median_ms": 0.0834,
-        "p95_ms": 0.1553
+        "median_ms": 0.102,
+        "p95_ms": 0.4186
       },
       "onnx_fp32_cpu": {
-        "median_ms": 0.0378,
-        "p95_ms": 0.0499
+        "median_ms": 0.037,
+        "p95_ms": 0.0469
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0604,
-        "p95_ms": 0.0716
+        "median_ms": 0.0602,
+        "p95_ms": 0.0776
       }
     }
   },
@@ -100,20 +101,20 @@
     "threads_1": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0149,
-      "throughput_samples_per_sec": 430444.6
+      "total_time_sec": 0.0131,
+      "throughput_samples_per_sec": 488188.7
     },
     "threads_4": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0187,
-      "throughput_samples_per_sec": 341442.3
+      "total_time_sec": 0.0144,
+      "throughput_samples_per_sec": 442907.0
     },
     "threads_8": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0224,
-      "throughput_samples_per_sec": 286293.6
+      "total_time_sec": 0.0171,
+      "throughput_samples_per_sec": 373906.3
     }
   }
 }
