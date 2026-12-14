@@ -203,3 +203,4 @@ jobs:
           RESTORED_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
           echo "Restored image after rollback: $RESTORED_IMAGE"
           test "$RESTORED_IMAGE" = "$OLD_IMAGE"
+
