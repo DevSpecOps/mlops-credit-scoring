@@ -59,7 +59,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Scan Terraform & Kubernetes manifests (Trivy Config)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@master
         with:
           scan-type: "config"
           scan-ref: "."
@@ -73,7 +73,7 @@ jobs:
           docker build -t ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
 
       - name: Trivy Security Gate — Backend API (blocks on fixable HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@master
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
           format: "table"
@@ -83,7 +83,7 @@ jobs:
           severity: "HIGH,CRITICAL"
 
       - name: Trivy Security Gate — Frontend UI (blocks on fixable HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@master
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
           format: "table"
