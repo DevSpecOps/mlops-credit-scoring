@@ -1,15 +1,6 @@
 groups:
   - name: credit_scoring_alerts
     rules:
-      - alert: HighInferenceLatency
-        expr: histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le)) > 0.1
-        for: 2m
-        labels:
-          severity: warning
-        annotations:
-          summary: "High inference latency detected (p95 > 100ms)"
-          description: "Credit scoring API p95 latency exceeded 100ms for more than 2 minutes."
-
       - alert: ScoringServiceDown
         expr: up{job="credit-scoring-api"} == 0
         for: 1m
@@ -18,6 +9,15 @@ groups:
         annotations:
           summary: "Credit Scoring API is down"
           description: "Prometheus cannot scrape metrics from credit-scoring-api pods."
+
+      - alert: HighInferenceLatency
+        expr: histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le)) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High inference latency detected (p95 > 100ms)"
+          description: "Credit scoring API p95 latency exceeded 100ms for more than 2 minutes."
 
       - alert: HighRejectRateAnomaly
         expr: sum(rate(credit_scoring_predictions_total{decision="REJECT"}[10m])) / sum(rate(credit_scoring_predictions_total[10m])) > 0.85
@@ -37,7 +37,7 @@ groups:
           summary: "High CPU usage on scoring-api pod"
           description: "Pod CPU usage is approaching 500m limit; verify HPA scaling."
 
-      - alert: PodCrashLooping
+      - alert: HighContainerRestarts
         expr: increase(kube_pod_container_status_restarts_total{container="scoring-api"}[15m]) > 2
         for: 1m
         labels:
@@ -45,3 +45,12 @@ groups:
         annotations:
           summary: "Scoring API container is crash-looping"
           description: "Container restarted more than 2 times in the last 15 minutes."
+
+      - alert: ModelPerformanceDegradation
+        expr: credit_scoring_validation_roc_auc < 0.85
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Model ROC-AUC degraded below threshold (< 0.85)"
+          description: "Triggering automated Airflow retraining pipeline."

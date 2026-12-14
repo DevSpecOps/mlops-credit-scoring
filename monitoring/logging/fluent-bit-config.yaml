@@ -23,11 +23,21 @@ data:
     [FILTER]
         Name                kubernetes
         Match               kube.*
-        Kube_URL            https://default.svc
+        Kube_URL            https://kubernetes.default.svc:443
+        Kube_CA_File        /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        Kube_Token_File     /var/run/secrets/kubernetes.io/serviceaccount/token
         Merge_Log           On
         Keep_Log            Off
 
-    # Output 1: Grafana Loki for real-time log search & dashboards
+    # Scrub sensitive headers or raw client features before forwarding logs
+    [FILTER]
+        Name          modify
+        Match         kube.*
+        Remove        Authorization
+        Remove        API_KEY
+        Remove        S3_SECRET_KEY
+
+    # Output 1: Grafana Loki
     [OUTPUT]
         Name        loki
         Match       kube.*
@@ -35,7 +45,7 @@ data:
         Port        3100
         Labels      job=credit-scoring-k8s, env=production
 
-    # Output 2: Yandex Cloud Logging Group (provisioned by Terraform monitoring module)
+    # Output 2: Yandex Cloud Logging Group
     [OUTPUT]
         Name        yc-logging
         Match       kube.*
@@ -57,6 +67,7 @@ spec:
       labels:
         app: fluent-bit-logger
     spec:
+      serviceAccountName: fluent-bit-sa
       containers:
         - name: fluent-bit
           image: cr.yandex/yc/fluent-bit-plugin-yandex:v1.0.3-fluent-bit-2.1.4

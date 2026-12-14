@@ -1,67 +1,87 @@
 {
-  "title": "Credit Scoring Full-Stack MLOps Dashboard",
+  "title": "MLOps Production Observability",
   "uid": "credit-scoring-prod",
   "timezone": "browser",
   "schemaVersion": 38,
   "panels": [
     {
       "id": 1,
-      "title": "Prediction Request Rate by Decision & Variant (A/B)",
+      "title": "1. API Health — Request Rate & Inference Latency (p50 / p95)",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(credit_scoring_predictions_total[1m])) by (decision, model_variant)",
-          "legendFormat": "{{decision}} ({{model_variant}})"
+          "expr": "histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
+          "legendFormat": "p95 Latency ({{model_variant}})"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
+          "legendFormat": "p50 Latency ({{model_variant}})"
         }
       ]
     },
     {
       "id": 2,
-      "title": "Inference Latency (p50 / p95)",
+      "title": "2. Infrastructure — Node Memory Available & Container CPU Usage",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
-          "legendFormat": "p95 ({{model_variant}})"
+          "expr": "sum(rate(container_cpu_usage_seconds_total{container=\"scoring-api\"}[5m])) by (pod)",
+          "legendFormat": "CPU ({{pod}})"
         },
         {
-          "expr": "histogram_quantile(0.50, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
-          "legendFormat": "p50 ({{model_variant}})"
+          "expr": "node_memory_MemAvailable_bytes / 1024 / 1024 / 1024",
+          "legendFormat": "Node Available RAM (GB)"
         }
       ]
     },
     {
       "id": 3,
-      "title": "Container CPU Usage (Cores)",
+      "title": "3. Model Monitoring — A/B Variants & Decision Split",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(container_cpu_usage_seconds_total{container=\"scoring-api\"}[5m])) by (pod)",
-          "legendFormat": "{{pod}}"
+          "expr": "sum(rate(credit_scoring_predictions_total[1m])) by (decision, model_variant, model_version)",
+          "legendFormat": "{{decision}} | {{model_variant}} ({{model_version}})"
         }
       ]
     },
     {
       "id": 4,
-      "title": "Container Memory Working Set (MB)",
-      "type": "timeseries",
+      "title": "4. Drift & Decay — Default Probability Distribution & ROC-AUC",
+      "type": "histogram",
       "targets": [
         {
-          "expr": "sum(container_memory_working_set_bytes{container=\"scoring-api\"}) by (pod) / 1024 / 1024",
-          "legendFormat": "{{pod}}"
+          "expr": "sum(rate(credit_scoring_default_probability_bucket[5m])) by (le)",
+          "legendFormat": "Default Prob Bucket"
         }
       ]
     },
     {
       "id": 5,
-      "title": "HPA Active Replicas vs Desired Replicas",
-      "type": "stat",
+      "title": "5. Kubernetes — HPA Active Replicas & Pod Restarts",
+      "type": "timeseries",
       "targets": [
         {
           "expr": "kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=\"credit-scoring-hpa\"}",
-          "legendFormat": "Current Replicas"
+          "legendFormat": "HPA Current Replicas"
+        },
+        {
+          "expr": "sum(kube_pod_container_status_restarts_total{container=\"scoring-api\"})",
+          "legendFormat": "Total Container Restarts"
         }
       ]
+    },
+    {
+      "id": 6,
+      "title": "6. Alerts — Active Firing Alerts",
+      "type": "alertlist",
+      "options": {
+        "showInstances": true,
+        "stateFilter": {
+          "firing": true,
+          "pending": true
+        }
+      }
     }
   ]
 }
