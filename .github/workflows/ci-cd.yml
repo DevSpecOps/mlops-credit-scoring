@@ -12,7 +12,7 @@ env:
   FRONTEND_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-frontend
 
 jobs:
-  # Stage 1: Linting, Unit & Integration Tests (Pytest)
+  # Stage 1: Linting, Promtool Config Check & Full Pytest Suite (18 tests)
   test-and-validate:
     runs-on: ubuntu-latest
     steps:
@@ -32,14 +32,19 @@ jobs:
           pip install torch==2.1.1 --index-url https://download.pytorch.org/whl/cpu
 
       - name: Lint Python codebase with flake8
-        run: flake8 api/ scripts/ tests/ --max-line-length=120 --ignore=E501,W503
+        run: flake8 api/ scripts/ tests/ monitoring/ --max-line-length=120 --ignore=E501,W503
 
-      - name: Run automated Pytest suite
+      - name: Validate Prometheus & Alerting rules with promtool
+        run: |
+          docker run --rm --entrypoint promtool -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint promtool -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check rules /etc/prometheus/alerts.yml
+
+      - name: Run full Pytest suite (18 tests)
         env:
           PYTHONPATH: .
         run: pytest tests/ -v
 
-  # Stage 2: Multi-stage Docker Build, Trivy Security Gate & GHCR Push
+  # Stage 2: Build Once, Security Gate (Trivy HIGH/CRITICAL on Images + IaC) & Push to GHCR
   build-and-scan:
     runs-on: ubuntu-latest
     needs: test-and-validate
@@ -53,20 +58,39 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Backend API & Frontend UI images locally
-        run: |
-          docker build -t credit-api:${{ github.sha }} -f deployment/docker/Dockerfile.api .
-          docker build -t credit-frontend:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
-
-      - name: Run Trivy Security Gate (fails pipeline on unfixed CRITICAL vulnerabilities)
-        uses: aquasecurity/trivy-action@master
+      - name: Scan Terraform & Kubernetes manifests (Trivy Config)
+        uses: aquasecurity/trivy-action@0.28.0
         with:
-          image-ref: credit-api:${{ github.sha }}
+          scan-type: "config"
+          scan-ref: "."
+          format: "table"
+          exit-code: "0"
+          severity: "CRITICAL"
+
+      - name: Build Backend API & Frontend UI images once
+        run: |
+          docker build -t ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} -f deployment/docker/Dockerfile.api .
+          docker build -t ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
+
+      - name: Trivy Security Gate — Backend API (blocks on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
           format: "table"
           exit-code: "1"
           ignore-unfixed: true
           vuln-type: "os,library"
-          severity: "CRITICAL"
+          severity: "HIGH,CRITICAL"
+
+      - name: Trivy Security Gate — Frontend UI (blocks on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
@@ -76,63 +100,51 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and Push Backend API to GHCR
+      - name: Push verified immutable SHA images to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.api
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
+        run: |
+          docker tag ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
+          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
 
-      - name: Build and Push Frontend UI to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.frontend
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
+          docker tag ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
+          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
 
-  # Stage 3: Real Kubernetes Deployment (Staging) + Smoke Tests
+  # Stage 3: Ephemeral Kind Staging Deployment & Smoke Tests (using verified GHCR SHA image)
   deploy-staging:
     runs-on: ubuntu-latest
     needs: build-and-scan
+    if: github.event_name != 'pull_request'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build images for Kind cluster
+      - name: Pull verified GHCR images (no rebuild)
         run: |
-          docker build -t credit-api:${{ github.sha }} -f deployment/docker/Dockerfile.api .
-          docker build -t credit-frontend:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
+          docker pull ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+          docker pull ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
 
-      - name: Spin up ephemeral Kubernetes cluster (Kind)
+      - name: Spin up ephemeral Kubernetes cluster (Kind Staging)
         uses: helm/kind-action@v1.10.0
         with:
           cluster_name: scoring-staging
 
-      - name: Load built images into Kind nodes
+      - name: Load verified GHCR images into Kind nodes
         run: |
-          kind load docker-image credit-api:${{ github.sha }} --name scoring-staging
-          kind load docker-image credit-frontend:${{ github.sha }} --name scoring-staging
+          kind load docker-image ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} --name scoring-staging
+          kind load docker-image ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} --name scoring-staging
 
-      - name: Deploy manifests to Staging namespace with dynamic SHA image tag
+      - name: Deploy manifests to Staging namespace
         run: |
           kubectl create namespace staging
-          sed -i "s|image: credit-api:v3|image: credit-api:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
-          sed -i "s|image: credit-frontend:v1|image: credit-frontend:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          sed -i "s|image: credit-api:v3|image: ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          sed -i "s|image: credit-frontend:v1|image: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
           kubectl apply -f deployment/kubernetes/ -n staging
           kubectl rollout status deployment/credit-scoring-api -n staging --timeout=120s
           kubectl rollout status deployment/credit-scoring-frontend -n staging --timeout=120s
 
-      - name: Run Smoke Tests against live Staging Kubernetes Service
+      - name: Run Smoke Tests against Staging Kubernetes Service
         run: |
           kubectl port-forward svc/credit-scoring-service 8080:80 -n staging &
           PF_PID=$!
@@ -144,8 +156,8 @@ jobs:
           curl -f http://localhost:8080/metrics | grep credit_scoring_predictions_total
           kill $PF_PID
 
-  # Stage 4: Production Rollout & Automated Rollback Verification
-  deploy-production:
+  # Stage 4: Ephemeral Kind Production-Like Rollout & Strict Rollback Verification
+  deploy-production-like:
     runs-on: ubuntu-latest
     needs: deploy-staging
     if: github.ref == 'refs/heads/main'
@@ -153,34 +165,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build production images
+      - name: Pull verified GHCR images
         run: |
-          docker build -t credit-api:${{ github.sha }} -f deployment/docker/Dockerfile.api .
-          docker build -t credit-frontend:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
+          docker pull ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+          docker pull ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
 
-      - name: Spin up Production Kind cluster
+      - name: Spin up Production-Like Kind cluster
         uses: helm/kind-action@v1.10.0
         with:
-          cluster_name: scoring-production
+          cluster_name: scoring-prod-like
 
-      - name: Load images and deploy to Production namespace
+      - name: Deploy verified images to Production namespace
         run: |
-          kind load docker-image credit-api:${{ github.sha }} --name scoring-production
-          kind load docker-image credit-frontend:${{ github.sha }} --name scoring-production
+          kind load docker-image ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} --name scoring-prod-like
+          kind load docker-image ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} --name scoring-prod-like
           kubectl create namespace production
-          sed -i "s|image: credit-api:v3|image: credit-api:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
-          sed -i "s|image: credit-frontend:v1|image: credit-frontend:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          sed -i "s|image: credit-api:v3|image: ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
+          sed -i "s|image: credit-frontend:v1|image: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}|g" deployment/kubernetes/deployment.yaml
           kubectl apply -f deployment/kubernetes/ -n production
           kubectl rollout status deployment/credit-scoring-api -n production --timeout=120s
 
-      - name: Verify Rollback safety mechanism on failed release
+      - name: Verify Rollback restores exact previous image digest
         run: |
+          OLD_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
+          echo "Active image before release: $OLD_IMAGE"
+
           kubectl set image deployment/credit-scoring-api scoring-api=invalid-image:broken -n production
-          if ! kubectl rollout status deployment/credit-scoring-api -n production --timeout=20s; then
-            echo "Broken rollout detected! Triggering automated rollback..."
-            kubectl rollout undo deployment/credit-scoring-api -n production
-            kubectl rollout status deployment/credit-scoring-api -n production --timeout=90s
+          if kubectl rollout status deployment/credit-scoring-api -n production --timeout=20s; then
+            echo "Expected rollout failure did not occur!"
+            exit 1
           fi
-          kubectl get pods,svc,hpa -n production
 
+          echo "Broken release detected! Executing kubectl rollout undo..."
+          kubectl rollout undo deployment/credit-scoring-api -n production
+          kubectl rollout status deployment/credit-scoring-api -n production --timeout=90s
 
+          RESTORED_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
+          echo "Restored image after rollback: $RESTORED_IMAGE"
+          test "$RESTORED_IMAGE" = "$OLD_IMAGE"

@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-14T20:50:07.657709+00:00",
+  "timestamp": "2026-12-14T21:10:48.036381+00:00",
   "git_commit": "local-dev",
   "environment": {
     "cpu": "x86_64",
@@ -42,58 +42,58 @@
   "latency_by_batch_size": {
     "batch_1": {
       "pytorch": {
-        "median_ms": 0.0498,
-        "p95_ms": 0.0838
+        "median_ms": 0.0469,
+        "p95_ms": 0.0786
       },
       "onnx_fp32_cpu": {
         "median_ms": 0.0085,
-        "p95_ms": 0.0161
+        "p95_ms": 0.0219
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0115,
-        "p95_ms": 0.0157
+        "median_ms": 0.0119,
+        "p95_ms": 0.034
       }
     },
     "batch_16": {
       "pytorch": {
-        "median_ms": 0.0653,
-        "p95_ms": 0.41
+        "median_ms": 0.063,
+        "p95_ms": 0.1179
       },
       "onnx_fp32_cpu": {
-        "median_ms": 0.0095,
-        "p95_ms": 0.0131
+        "median_ms": 0.0097,
+        "p95_ms": 0.0135
       },
       "onnx_int8_cpu": {
         "median_ms": 0.015,
-        "p95_ms": 0.0244
+        "p95_ms": 0.0232
       }
     },
     "batch_64": {
       "pytorch": {
-        "median_ms": 0.0702,
-        "p95_ms": 0.1765
+        "median_ms": 0.0663,
+        "p95_ms": 0.0961
       },
       "onnx_fp32_cpu": {
-        "median_ms": 0.0162,
-        "p95_ms": 0.0244
+        "median_ms": 0.0116,
+        "p95_ms": 0.0127
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0257,
-        "p95_ms": 0.039
+        "median_ms": 0.017,
+        "p95_ms": 0.0291
       }
     },
     "batch_256": {
       "pytorch": {
-        "median_ms": 0.0862,
-        "p95_ms": 0.1957
+        "median_ms": 0.0825,
+        "p95_ms": 0.2086
       },
       "onnx_fp32_cpu": {
-        "median_ms": 0.0363,
-        "p95_ms": 0.042
+        "median_ms": 0.0391,
+        "p95_ms": 0.0531
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0535,
-        "p95_ms": 0.0734
+        "median_ms": 0.0603,
+        "p95_ms": 0.0705
       }
     }
   },
@@ -101,20 +101,20 @@
     "threads_1": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0128,
-      "throughput_samples_per_sec": 498059.0
+      "total_time_sec": 0.0136,
+      "throughput_samples_per_sec": 470948.1
     },
     "threads_4": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0173,
-      "throughput_samples_per_sec": 370154.4
+      "total_time_sec": 0.0106,
+      "throughput_samples_per_sec": 604745.0
     },
     "threads_8": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0172,
-      "throughput_samples_per_sec": 372810.9
+      "total_time_sec": 0.0128,
+      "throughput_samples_per_sec": 499053.6
     }
   }
 }
