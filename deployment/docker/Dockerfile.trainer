@@ -12,11 +12,16 @@ WORKDIR /app
 
 COPY --from=builder /root/.local /root/.local
 ENV PATH=/root/.local/bin:$PATH
+ENV PYTHONPATH=/app
 
 RUN pip uninstall -y pydantic && \
     pip install --user --no-cache-dir pydantic==1.10.14 && \
     pip install --user --no-cache-dir --upgrade --no-deps onnx==1.17.0
 
+# Copy DVC metadata & project scripts (credentials injected at runtime via K8s Secret)
+COPY .dvc/ ./.dvc/
+COPY .dvcignore dvc.yaml ./
 COPY scripts/ ./scripts/
+COPY monitoring/ ./monitoring/
 
-CMD ["sh", "-c", "python scripts/model_training/train_nn.py && python scripts/model_training/onnx_conversion.py && python scripts/model_training/benchmark.py"]
+CMD ["sh", "-c", "python scripts/data/generate_dataset.py && python scripts/model_training/train_nn.py && python scripts/model_training/onnx_conversion.py && python scripts/model_training/benchmark.py && python scripts/model_training/package_release.py"]

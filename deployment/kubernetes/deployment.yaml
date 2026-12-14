@@ -23,6 +23,52 @@ spec:
         prometheus.io/port: "8000"
         prometheus.io/path: "/metrics"
     spec:
+      volumes:
+        - name: shared-models
+          emptyDir: {}
+      initContainers:
+        - name: model-artifact-fetcher
+          image: credit-api:v3
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: scoring-api-config
+            - secretRef:
+                name: scoring-api-secrets
+          command:
+            - python
+            - -c
+            - |
+              import os, shutil, hashlib
+              uri = os.getenv("MODEL_URI", "local:///app/models")
+              expected_sha = os.getenv("MODEL_SHA256", "")
+              os.makedirs("/shared/models", exist_ok=True)
+              files = ("model_quantized.onnx", "model.onnx", "scaler.pkl")
+              if uri.startswith("s3://"):
+                  import boto3
+                  bucket, prefix = uri.replace("s3://", "").split("/", 1)
+                  s3 = boto3.client(
+                      "s3",
+                      endpoint_url="https://storage.yandexcloud.net",
+                      aws_access_key_id=os.getenv("S3_ACCESS_KEY"),
+                      aws_secret_access_key=os.getenv("S3_SECRET_KEY"),
+                  )
+                  for fname in files:
+                      s3.download_file(bucket, f"{prefix.rstrip('/')}/{fname}", f"/shared/models/{fname}")
+              else:
+                  src_dir = uri.replace("local://", "")
+                  for fname in files:
+                      src = os.path.join(src_dir, fname)
+                      if os.path.exists(src):
+                          shutil.copy2(src, f"/shared/models/{fname}")
+              with open("/shared/models/model_quantized.onnx", "rb") as f:
+                  h = hashlib.sha256(f.read()).hexdigest()
+              if expected_sha and h != expected_sha:
+                  raise RuntimeError(f"InitContainer SHA256 verification failed: {h} != {expected_sha}")
+              print(f"InitContainer verified model artifacts (version={os.getenv('MODEL_VERSION')}, sha256={h})")
+          volumeMounts:
+            - name: shared-models
+              mountPath: /shared/models
       containers:
         - name: scoring-api
           image: credit-api:v3
@@ -34,6 +80,9 @@ spec:
                 name: scoring-api-config
             - secretRef:
                 name: scoring-api-secrets
+          volumeMounts:
+            - name: shared-models
+              mountPath: /shared/models
           resources:
             requests:
               cpu: "100m"

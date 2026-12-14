@@ -5,7 +5,12 @@ metadata:
   labels:
     app: credit-scoring-api
 data:
-  MODEL_PATH: "models/model_quantized.onnx"
-  SCALER_PATH: "models/scaler.pkl"
+  MODEL_VERSION: "v1.0.0"
+  MODEL_URI: "local:///app/models"
+  MODEL_SHA256: ""
+  MODEL_PATH: "/shared/models/model_quantized.onnx"
+  CANDIDATE_MODEL_PATH: "/shared/models/model.onnx"
+  SCALER_PATH: "/shared/models/scaler.pkl"
+  AB_TEST_SPLIT: "0.2"
   LOG_LEVEL: "info"
   ENVIRONMENT: "production"

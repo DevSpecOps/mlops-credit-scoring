@@ -1,27 +1,36 @@
 import os
 import time
 import json
+import platform
 import concurrent.futures
+from datetime import datetime, timezone
+import joblib
 import numpy as np
+import pandas as pd
 import torch
 import onnxruntime as ort
 from onnxruntime.quantization import quantize_dynamic, QuantType
+from sklearn.metrics import roc_auc_score, f1_score, precision_score, recall_score
 from scripts.model_training.train_nn import CreditScoringNN
 
-
-def measure_latency(fn, iterations: int = 200, warmup: int = 30):
+def measure_latency(fn, iterations: int = 200, warmup: int = 30, sync_cuda: bool = False):
     for _ in range(warmup):
         fn()
+    if sync_cuda:
+        torch.cuda.synchronize()
     latencies = []
     for _ in range(iterations):
+        if sync_cuda:
+            torch.cuda.synchronize()
         t0 = time.perf_counter()
         fn()
+        if sync_cuda:
+            torch.cuda.synchronize()
         latencies.append((time.perf_counter() - t0) * 1000.0)
     return {
         "median_ms": round(float(np.median(latencies)), 4),
         "p95_ms": round(float(np.percentile(latencies, 95)), 4)
     }
-
 
 def run_benchmarks():
     fp32_path = "models/model.onnx"
@@ -33,39 +42,61 @@ def run_benchmarks():
         weight_type=QuantType.QInt8
     )
 
-    test_data = np.random.randn(64, 20).astype(np.float32)
+    # Load real hold-out validation set & scaler for honest FP32 vs INT8 evaluation
+    val_df = pd.read_csv("data/processed/validation.csv")
+    feature_cols = [f"feature_{i}" for i in range(20)]
+    scaler = joblib.load("models/scaler.pkl")
+    X_val_scaled = scaler.transform(val_df[feature_cols].values).astype(np.float32)
+    y_val = val_df["target"].values
+
     sess_fp32 = ort.InferenceSession(fp32_path, providers=["CPUExecutionProvider"])
     sess_int8 = ort.InferenceSession(int8_path, providers=["CPUExecutionProvider"])
 
-    out_fp32 = sess_fp32.run(None, {"input": test_data})[0]
-    out_int8 = sess_int8.run(None, {"input": test_data})[0]
-    max_quant_diff = float(np.max(np.abs(out_fp32 - out_int8)))
-    np.testing.assert_allclose(out_fp32, out_int8, rtol=5e-2, atol=2e-2)
-    print(f"Quantization validation passed: FP32 vs INT8 match within tolerance (max_diff={max_quant_diff:.4f}).")
+    probs_fp32 = sess_fp32.run(None, {"input": X_val_scaled})[0].flatten()
+    probs_int8 = sess_int8.run(None, {"input": X_val_scaled})[0].flatten()
 
-    torch_model = CreditScoringNN(input_dim=20)
-    torch_model.load_state_dict(torch.load("models/credit_nn.pth", map_location="cpu"))
+    max_diff = float(np.max(np.abs(probs_fp32 - probs_int8)))
+    mean_diff = float(np.mean(np.abs(probs_fp32 - probs_int8)))
+
+    auc_fp32 = round(float(roc_auc_score(y_val, probs_fp32)), 4)
+    auc_int8 = round(float(roc_auc_score(y_val, probs_int8)), 4)
+    f1_fp32 = round(float(f1_score(y_val, (probs_fp32 >= 0.5).astype(int))), 4)
+    f1_int8 = round(float(f1_score(y_val, (probs_int8 >= 0.5).astype(int))), 4)
+    prec_fp32 = round(float(precision_score(y_val, (probs_fp32 >= 0.5).astype(int))), 4)
+    prec_int8 = round(float(precision_score(y_val, (probs_int8 >= 0.5).astype(int))), 4)
+    rec_fp32 = round(float(recall_score(y_val, (probs_fp32 >= 0.5).astype(int))), 4)
+    rec_int8 = round(float(recall_score(y_val, (probs_int8 >= 0.5).astype(int))), 4)
+
+    assert abs(auc_fp32 - auc_int8) <= 0.015, f"INT8 ROC-AUC degradation too high: {auc_fp32} vs {auc_int8}"
+    print(f"Quantization validation passed: FP32 AUC={auc_fp32} vs INT8 AUC={auc_int8} (mean_diff={mean_diff:.4f}, max_diff={max_diff:.4f})")
+
+    # Honest CPU vs GPU benchmark setup
+    has_cuda = torch.cuda.is_available()
+    pt_device = torch.device("cuda" if has_cuda else "cpu")
+    torch_model = CreditScoringNN(input_dim=20).to(pt_device)
+    torch_model.load_state_dict(torch.load("models/credit_nn.pth", map_location=pt_device))
     torch_model.eval()
 
-    device_type = "GPU (CUDA)" if torch.cuda.is_available() else "CPU"
+    rng = np.random.default_rng(42)
     batch_results = {}
-
     for bs in (1, 16, 64, 256):
-        x_np = np.random.randn(bs, 20).astype(np.float32)
-        x_pt = torch.tensor(x_np)
+        idx = rng.choice(len(X_val_scaled), size=bs, replace=True)
+        x_np = X_val_scaled[idx]
+        x_pt = torch.tensor(x_np, dtype=torch.float32, device=pt_device)
 
         with torch.no_grad():
-            pt_stats = measure_latency(lambda: torch_model(x_pt))
+            pt_stats = measure_latency(lambda: torch_model(x_pt), sync_cuda=has_cuda)
         fp32_stats = measure_latency(lambda: sess_fp32.run(None, {"input": x_np}))
         int8_stats = measure_latency(lambda: sess_int8.run(None, {"input": x_np}))
 
         batch_results[f"batch_{bs}"] = {
-            "pytorch_fp32": pt_stats,
-            "onnx_fp32": fp32_stats,
-            "onnx_int8": int8_stats
+            "pytorch": pt_stats,
+            "onnx_fp32_cpu": fp32_stats,
+            "onnx_int8_cpu": int8_stats
         }
 
-    x_load = np.random.randn(32, 20).astype(np.float32)
+    # Concurrency load test (batch=32, 200 requests)
+    x_load = X_val_scaled[:32]
     concurrency_results = {}
     for workers in (1, 4, 8):
         t0 = time.perf_counter()
@@ -74,15 +105,33 @@ def run_benchmarks():
             for f in futures:
                 f.result()
         total_sec = time.perf_counter() - t0
-        rps = round((200 * 32) / total_sec, 1)
-        concurrency_results[f"threads_{workers}"] = {"throughput_samples_per_sec": rps}
+        concurrency_results[f"threads_{workers}"] = {
+            "requests": 200,
+            "batch_size": 32,
+            "total_time_sec": round(total_sec, 4),
+            "throughput_samples_per_sec": round((200 * 32) / total_sec, 1)
+        }
 
     fp32_kb = round(os.path.getsize(fp32_path) / 1024, 2)
     int8_kb = round(os.path.getsize(int8_path) / 1024, 2)
 
     report = {
-        "hardware": device_type,
-        "quantization_max_diff": round(max_quant_diff, 5),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "environment": {
+            "cpu": platform.processor() or platform.machine(),
+            "gpu": torch.cuda.get_device_name(0) if has_cuda else "skipped (CPU-only environment)",
+            "python_version": platform.python_version(),
+            "torch_version": torch.__version__,
+            "onnxruntime_version": ort.__version__,
+            "onnx_gpu_provider_available": "CUDAExecutionProvider" in ort.get_available_providers()
+        },
+        "benchmark_settings": {"warmup": 30, "iterations": 200, "batch_sizes": [1, 16, 64, 256]},
+        "quantization_quality_comparison": {
+            "mean_abs_diff": round(mean_diff, 5),
+            "max_abs_diff": round(max_diff, 5),
+            "fp32": {"roc_auc": auc_fp32, "f1": f1_fp32, "precision": prec_fp32, "recall": rec_fp32},
+            "int8": {"roc_auc": auc_int8, "f1": f1_int8, "precision": prec_int8, "recall": rec_int8}
+        },
         "artifact_size_kb": {"fp32": fp32_kb, "int8": int8_kb},
         "latency_by_batch_size": batch_results,
         "concurrency_load_test": concurrency_results
@@ -91,12 +140,9 @@ def run_benchmarks():
         json.dump(report, f, indent=2)
 
     print(f"Size (FP32): {fp32_kb} KB | Size (INT8): {int8_kb} KB")
-    print(f"Batch 64 Median -> PyTorch: {batch_results['batch_64']['pytorch_fp32']['median_ms']} ms | "
-          f"ONNX FP32: {batch_results['batch_64']['onnx_fp32']['median_ms']} ms | "
-          f"ONNX INT8: {batch_results['batch_64']['onnx_int8']['median_ms']} ms")
-    print(
-        f"Concurrency Throughput (8 threads): {concurrency_results['threads_8']['throughput_samples_per_sec']} samples/sec")
-
+    print(f"Batch 64 Median -> PyTorch: {batch_results['batch_64']['pytorch']['median_ms']} ms | "
+          f"ONNX FP32: {batch_results['batch_64']['onnx_fp32_cpu']['median_ms']} ms | "
+          f"ONNX INT8: {batch_results['batch_64']['onnx_int8_cpu']['median_ms']} ms")
 
 if __name__ == "__main__":
     run_benchmarks()

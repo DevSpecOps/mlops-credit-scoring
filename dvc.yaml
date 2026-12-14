@@ -1,15 +1,22 @@
 stages:
-  train:
-    cmd: python scripts/model_training/train_nn.py
+  generate_data:
+    cmd: python scripts/data/generate_dataset.py
     deps:
-      - scripts/model_training/train_nn.py
+      - scripts/data/generate_dataset.py
     outs:
       - data/processed/reference.csv
       - data/processed/validation.csv
       - data/processed/current.csv
+
+  train:
+    cmd: python scripts/model_training/train_nn.py
+    deps:
+      - scripts/model_training/train_nn.py
+      - data/processed/reference.csv
+      - data/processed/validation.csv
+    outs:
       - models/credit_nn.pth
       - models/scaler.pkl
-      - models/registry.json
     metrics:
       - models/metrics.json:
           cache: false
@@ -33,3 +40,14 @@ stages:
     metrics:
       - models/benchmark_report.json:
           cache: false
+
+  package_release:
+    cmd: python scripts/model_training/package_release.py
+    deps:
+      - scripts/model_training/package_release.py
+      - models/model.onnx
+      - models/model_quantized.onnx
+      - models/scaler.pkl
+      - models/metrics.json
+    outs:
+      - models/latest_manifest.json
