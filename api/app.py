@@ -37,12 +37,14 @@ sessions = {}
 scaler = None
 active_sha256 = ""
 
+
 def compute_file_sha256(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(8192), b""):
             h.update(chunk)
     return h.hexdigest()
+
 
 def load_artifacts():
     global scaler, active_sha256
@@ -59,6 +61,7 @@ def load_artifacts():
         sessions["candidate"] = ort.InferenceSession(CANDIDATE_PATH, providers=["CPUExecutionProvider"])
     scaler = joblib.load(SCALER_PATH)
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     load_artifacts()
@@ -67,14 +70,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Credit Scoring API (Versioned & A/B Enabled)", version="2.1.0", lifespan=lifespan)
 
+
 class ScoringRequest(BaseModel):
     features: list[float]
+
 
 class ScoringResponse(BaseModel):
     default_probability: float
     decision: str
     model_variant: str
     model_version: str
+
 
 @app.get("/health")
 def health_check():
@@ -88,9 +94,11 @@ def health_check():
         "ab_split": AB_TEST_SPLIT
     }
 
+
 @app.get("/metrics")
 def metrics():
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
 
 @app.post("/predict", response_model=ScoringResponse)
 def predict(

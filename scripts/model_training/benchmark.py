@@ -13,6 +13,7 @@ from onnxruntime.quantization import quantize_dynamic, QuantType
 from sklearn.metrics import roc_auc_score, f1_score, precision_score, recall_score
 from scripts.model_training.train_nn import CreditScoringNN
 
+
 def measure_latency(fn, iterations: int = 200, warmup: int = 30, sync_cuda: bool = False):
     for _ in range(warmup):
         fn()
@@ -31,6 +32,7 @@ def measure_latency(fn, iterations: int = 200, warmup: int = 30, sync_cuda: bool
         "median_ms": round(float(np.median(latencies)), 4),
         "p95_ms": round(float(np.percentile(latencies, 95)), 4)
     }
+
 
 def run_benchmarks():
     fp32_path = "models/model.onnx"
@@ -68,7 +70,8 @@ def run_benchmarks():
     rec_int8 = round(float(recall_score(y_val, (probs_int8 >= 0.5).astype(int))), 4)
 
     assert abs(auc_fp32 - auc_int8) <= 0.015, f"INT8 ROC-AUC degradation too high: {auc_fp32} vs {auc_int8}"
-    print(f"Quantization validation passed: FP32 AUC={auc_fp32} vs INT8 AUC={auc_int8} (mean_diff={mean_diff:.4f}, max_diff={max_diff:.4f})")
+    print(
+        f"Quantization validation passed: FP32 AUC={auc_fp32} vs INT8 AUC={auc_int8} (mean_diff={mean_diff:.4f}, max_diff={max_diff:.4f})")
 
     # Honest CPU vs GPU benchmark setup
     has_cuda = torch.cuda.is_available()
@@ -143,6 +146,7 @@ def run_benchmarks():
     print(f"Batch 64 Median -> PyTorch: {batch_results['batch_64']['pytorch']['median_ms']} ms | "
           f"ONNX FP32: {batch_results['batch_64']['onnx_fp32_cpu']['median_ms']} ms | "
           f"ONNX INT8: {batch_results['batch_64']['onnx_int8_cpu']['median_ms']} ms")
+
 
 if __name__ == "__main__":
     run_benchmarks()

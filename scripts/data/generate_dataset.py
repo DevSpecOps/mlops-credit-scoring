@@ -3,6 +3,7 @@ import pandas as pd
 from sklearn.datasets import make_classification
 from sklearn.model_selection import train_test_split
 
+
 def generate_datasets(seed: int = 42):
     """Generates reproducible synthetic credit scoring dataset and persists reference/validation/production splits."""
     os.makedirs("data/processed", exist_ok=True)
@@ -25,6 +26,7 @@ def generate_datasets(seed: int = 42):
     val_df.to_csv("data/processed/validation.csv", index=False)
     prod_df.to_csv("data/processed/current.csv", index=False)
     print("Datasets generated: data/processed/{reference.csv, validation.csv, current.csv}")
+
 
 if __name__ == "__main__":
     generate_datasets()

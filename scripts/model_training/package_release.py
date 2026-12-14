@@ -4,12 +4,14 @@ import shutil
 import hashlib
 from datetime import datetime, timezone
 
+
 def compute_sha256(filepath: str) -> str:
     h = hashlib.sha256()
     with open(filepath, "rb") as f:
         for chunk in iter(lambda: f.read(8192), b""):
             h.update(chunk)
     return h.hexdigest()
+
 
 def build_release_manifest():
     with open("models/.current_build_version") as f:
@@ -57,6 +59,7 @@ def build_release_manifest():
 
     print(f"Release manifest created at {manifest_path}: {json.dumps(manifest)}")
     return manifest
+
 
 if __name__ == "__main__":
     build_release_manifest()

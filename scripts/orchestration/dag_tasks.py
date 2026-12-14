@@ -1,8 +1,9 @@
 import json
-from datetime import datetime
-import numpy as np
-import onnxruntime as ort
 from monitoring.evidently.drift_detection import run_drift_check
+from scripts.model_training.registry_manager import (
+    evaluate_onnx_on_validation,
+    promote_candidate
+)
 
 
 def check_drift_callable(**context) -> bool:
@@ -13,53 +14,46 @@ def check_drift_callable(**context) -> bool:
 
 
 def validate_and_compare_callable(**context) -> dict:
-    """Validates candidate ONNX model outputs and compares ROC-AUC against current Champion."""
-    sess = ort.InferenceSession("models/model_quantized.onnx", providers=["CPUExecutionProvider"])
-    dummy_input = np.random.randn(16, 20).astype(np.float32)
-    outputs = sess.run(None, {sess.get_inputs()[0].name: dummy_input})[0]
+    """Reads release manifest (or XCom URI), verifies SHA256, and evaluates Candidate on validation set."""
+    with open("models/latest_manifest.json", encoding="utf-8") as f:
+        manifest = json.load(f)
 
-    assert outputs.shape == (16, 1), f"Invalid output shape: {outputs.shape}"
-    assert not np.isnan(outputs).any(), "Candidate model produced NaN predictions"
+    version = manifest["model_version"]
+    release_dir = f"models/releases/{version}"
+    model_path = f"{release_dir}/model_quantized.onnx"
+    scaler_path = f"{release_dir}/scaler.pkl"
 
-    with open("models/metrics.json") as f:
-        candidate_metrics = json.load(f)
-    with open("models/registry.json") as f:
-        registry = json.load(f)
+    eval_metrics = evaluate_onnx_on_validation(
+        model_path=model_path,
+        scaler_path=scaler_path,
+        expected_sha256=manifest["model_sha256"]
+    )
 
-    champion_auc = registry["champion"]["roc_auc"]
-    candidate_auc = candidate_metrics["roc_auc"]
-    min_acceptable_auc = 0.85
-
-    if candidate_auc < min_acceptable_auc:
-        raise ValueError(f"Candidate ROC-AUC ({candidate_auc}) below minimum threshold ({min_acceptable_auc})")
-
-    print(f"Validation passed: Candidate ROC-AUC={candidate_auc} vs Champion ROC-AUC={champion_auc}")
-    return {
-        "new_version": datetime.utcnow().strftime("v%Y%m%d.%H%M"),
-        "candidate_auc": candidate_auc,
-        "champion_auc": champion_auc
+    candidate_payload = {
+        "version": version,
+        "artifact_uri": manifest["artifact_uri"],
+        "model_path": model_path,
+        "scaler_path": scaler_path,
+        "sha256": eval_metrics["sha256"],
+        "roc_auc": eval_metrics["roc_auc"],
+        "f1_score": eval_metrics["f1_score"],
+        "precision": eval_metrics["precision"],
+        "recall": eval_metrics["recall"],
+        "brier_score": eval_metrics["brier_score"]
     }
+    print(f"Candidate validated on hold-out set: {json.dumps(candidate_payload)}")
+    return candidate_payload
 
 
 def promote_model_callable(**context) -> str:
-    """Promotes validated Candidate to Champion in registry.json and pushes artifacts via DVC."""
+    """Promotes Candidate to Champion only if quality & regression gates succeed."""
     ti = context["ti"]
-    val_info = ti.xcom_pull(task_ids="validate_candidate_model")
-    new_version = val_info["new_version"]
+    candidate_payload = ti.xcom_pull(task_ids="validate_candidate_model")
+    result = promote_candidate(candidate_payload, reason="Airflow automated drift retraining")
 
-    with open("models/registry.json") as f:
-        registry = json.load(f)
+    if not result["promoted"]:
+        raise RuntimeError(f"Model promotion blocked by quality gate: {result['message']}")
 
-    registry["previous_champion"] = registry["champion"]
-    registry["champion"] = {
-        "version": new_version,
-        "model_path": "models/model_quantized.onnx",
-        "roc_auc": val_info["candidate_auc"],
-        "promoted_at": datetime.utcnow().isoformat()
-    }
-
-    with open("models/registry.json", "w") as f:
-        json.dump(registry, f, indent=2)
-
-    print(f"Model promoted to Champion: {new_version} (ROC-AUC: {val_info['candidate_auc']})")
-    return new_version
+    champ = result["active_champion"]
+    print(f"Model promoted to Champion: {champ['version']} (ROC-AUC={champ['roc_auc']}, SHA256={champ['sha256'][:12]})")
+    return champ["version"]

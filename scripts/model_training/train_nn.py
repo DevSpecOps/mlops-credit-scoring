@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import roc_auc_score, precision_score, recall_score, f1_score, brier_score_loss, confusion_matrix
 
+
 class CreditScoringNN(nn.Module):
     def __init__(self, input_dim: int = 20):
         super().__init__()
@@ -26,11 +27,13 @@ class CreditScoringNN(nn.Module):
     def forward(self, x):
         return self.net(x)
 
+
 def train(run_id: str | None = None):
     ref_path = "data/processed/reference.csv"
     val_path = "data/processed/validation.csv"
     if not os.path.exists(ref_path) or not os.path.exists(val_path):
-        raise FileNotFoundError("Training datasets missing. Run 'dvc pull' or 'python scripts/data/generate_dataset.py' first.")
+        raise FileNotFoundError(
+            "Training datasets missing. Run 'dvc pull' or 'python scripts/data/generate_dataset.py' first.")
 
     train_df = pd.read_csv(ref_path)
     val_df = pd.read_csv(val_path)
@@ -65,7 +68,8 @@ def train(run_id: str | None = None):
         val_probs = model(torch.tensor(X_val_scaled, dtype=torch.float32)).numpy().flatten()
     val_preds = (val_probs >= 0.5).astype(int)
 
-    version = run_id or os.getenv("MODEL_VERSION") or f"v{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:8]}"
+    version = run_id or os.getenv(
+        "MODEL_VERSION") or f"v{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:8]}"
     release_dir = os.path.join("models", "releases", version)
     os.makedirs(release_dir, exist_ok=True)
     os.makedirs("models", exist_ok=True)
@@ -98,6 +102,7 @@ def train(run_id: str | None = None):
 
     print(f"Candidate trained (version={version}) | Validation Metrics: {json.dumps(metrics)}")
     return version
+
 
 if __name__ == "__main__":
     train()

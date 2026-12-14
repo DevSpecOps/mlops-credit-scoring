@@ -8,10 +8,10 @@
     "target_drift_detected": false
   },
   "model_performance_decay": {
-    "baseline_roc_auc": 0.9856,
-    "current_roc_auc": 0.7064,
-    "current_f1": 0.5489,
-    "roc_auc_drop": 0.2792
+    "baseline_roc_auc": 0.9838,
+    "current_roc_auc": 0.7062,
+    "current_f1": 0.5468,
+    "roc_auc_drop": 0.2776
   },
   "retraining_required": true
 }

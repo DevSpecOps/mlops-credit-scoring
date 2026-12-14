@@ -1,18 +1,34 @@
 {
   "champion": {
-    "version": "v20261213.2208",
-    "model_path": "models/model_quantized.onnx",
-    "roc_auc": 0.9856,
-    "promoted_at": "2026-12-13T22:08:53.898045"
+    "version": "v20261214-2699233a",
+    "artifact_uri": "s3://credit-scoring-mlops-production-bucket/models/releases/v20261214-2699233a/",
+    "model_path": "models/releases/v20261214-2699233a/model_quantized.onnx",
+    "scaler_path": "models/releases/v20261214-2699233a/scaler.pkl",
+    "sha256": "8d8f49d3209a7f7fab217216545cb23ab6ee0f87128ff7f5fc8411e63fab4b4d",
+    "roc_auc": 0.9836,
+    "f1_score": 0.9264,
+    "precision": 0.9727,
+    "recall": 0.8843,
+    "brier_score": 0.036,
+    "promoted_at": "2026-12-14T18:34:49.210461+00:00",
+    "promotion_reason": "Airflow automated drift retraining"
   },
-  "candidate": {
-    "version": "v1.1.0-candidate",
-    "model_path": "models/model.onnx",
-    "roc_auc": 0.9856
-  },
+  "candidate": null,
   "previous_champion": {
-    "version": "v1.0.0",
-    "model_path": "models/model_quantized.onnx",
-    "roc_auc": 0.9856
-  }
+    "version": "v20261214-2699233a",
+    "artifact_uri": "s3://credit-scoring-mlops-production-bucket/models/releases/v20261214-2699233a/",
+    "roc_auc": 0.9838,
+    "f1_score": 0.9264,
+    "recall": 0.8843,
+    "sha256": "8d8f49d3209a7f7fab217216545cb23ab6ee0f87128ff7f5fc8411e63fab4b4d"
+  },
+  "history": [
+    {
+      "version": "v20261214-2699233a",
+      "roc_auc": 0.9836,
+      "f1_score": 0.9264,
+      "promoted_at": "2026-12-14T18:34:49.210461+00:00",
+      "reason": "Airflow automated drift retraining"
+    }
+  ]
 }
