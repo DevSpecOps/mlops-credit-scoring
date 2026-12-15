@@ -1,4 +1,5 @@
 import os
+import json
 import time
 import random
 import hashlib
@@ -8,7 +9,7 @@ import numpy as np
 import onnxruntime as ort
 from fastapi import FastAPI, HTTPException, Response, Header
 from pydantic import BaseModel
-from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
+from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
 
 MODEL_VERSION = os.getenv("MODEL_VERSION", "v1.0.0")
 MODEL_URI = os.getenv("MODEL_URI", "local://models/model_quantized.onnx")
@@ -16,6 +17,7 @@ EXPECTED_SHA256 = os.getenv("MODEL_SHA256", "")
 CHAMPION_PATH = os.getenv("MODEL_PATH", "models/model_quantized.onnx")
 CANDIDATE_PATH = os.getenv("CANDIDATE_MODEL_PATH", "models/model.onnx")
 SCALER_PATH = os.getenv("SCALER_PATH", "models/scaler.pkl")
+METRICS_PATH = os.getenv("METRICS_PATH", "models/metrics.json")
 AB_TEST_SPLIT = float(os.getenv("AB_TEST_SPLIT", "0.2"))
 
 PREDICTION_COUNTER = Counter(
@@ -31,6 +33,11 @@ INFERENCE_LATENCY = Histogram(
 DEFAULT_PROB_HIST = Histogram(
     "credit_scoring_default_probability",
     "Predicted default probability distribution"
+)
+VALIDATION_ROC_AUC = Gauge(
+    "credit_scoring_validation_roc_auc",
+    "Current active model validation ROC-AUC score",
+    ["model_version"]
 )
 
 sessions = {}
@@ -48,18 +55,29 @@ def compute_file_sha256(path: str) -> str:
 
 def load_artifacts():
     global scaler, active_sha256
-    if not os.path.exists(CHAMPION_PATH) or not os.path.exists(SCALER_PATH):
-        raise RuntimeError(f"Primary model or scaler missing at {CHAMPION_PATH} / {SCALER_PATH}")
+    champ_path = os.getenv("MODEL_PATH", CHAMPION_PATH)
+    cand_path = os.getenv("CANDIDATE_MODEL_PATH", CANDIDATE_PATH)
+    scl_path = os.getenv("SCALER_PATH", SCALER_PATH)
+    exp_sha = os.getenv("MODEL_SHA256", EXPECTED_SHA256)
 
-    actual_sha = compute_file_sha256(CHAMPION_PATH)
-    if EXPECTED_SHA256 and actual_sha != EXPECTED_SHA256:
-        raise RuntimeError(f"SHA256 mismatch for {CHAMPION_PATH}: expected {EXPECTED_SHA256}, got {actual_sha}")
+    if not os.path.exists(champ_path) or not os.path.exists(scl_path):
+        raise RuntimeError(f"Primary model or scaler missing at {champ_path} / {scl_path}")
+
+    actual_sha = compute_file_sha256(champ_path)
+    if exp_sha and actual_sha != exp_sha:
+        raise RuntimeError(f"SHA256 mismatch for {champ_path}: expected {exp_sha}, got {actual_sha}")
 
     active_sha256 = actual_sha
-    sessions["champion"] = ort.InferenceSession(CHAMPION_PATH, providers=["CPUExecutionProvider"])
-    if os.path.exists(CANDIDATE_PATH):
-        sessions["candidate"] = ort.InferenceSession(CANDIDATE_PATH, providers=["CPUExecutionProvider"])
-    scaler = joblib.load(SCALER_PATH)
+    sessions["champion"] = ort.InferenceSession(champ_path, providers=["CPUExecutionProvider"])
+    if os.path.exists(cand_path):
+        sessions["candidate"] = ort.InferenceSession(cand_path, providers=["CPUExecutionProvider"])
+    scaler = joblib.load(scl_path)
+
+    active_ver = os.getenv("MODEL_VERSION", MODEL_VERSION)
+    if os.path.exists(METRICS_PATH):
+        with open(METRICS_PATH, encoding="utf-8") as f:
+            m = json.load(f)
+        VALIDATION_ROC_AUC.labels(model_version=active_ver).set(float(m.get("roc_auc", 0.0)))
 
 
 @asynccontextmanager

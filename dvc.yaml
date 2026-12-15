@@ -50,4 +50,5 @@ stages:
       - models/scaler.pkl
       - models/metrics.json
     outs:
+      - models/releases
       - models/latest_manifest.json

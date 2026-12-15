@@ -47,12 +47,16 @@
     },
     {
       "id": 4,
-      "title": "4. Drift & Decay — Default Probability Distribution & ROC-AUC",
-      "type": "histogram",
+      "title": "4. Drift & Decay — Validation ROC-AUC & Default Probability Distribution",
+      "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(credit_scoring_default_probability_bucket[5m])) by (le)",
-          "legendFormat": "Default Prob Bucket"
+          "expr": "credit_scoring_validation_roc_auc",
+          "legendFormat": "Validation ROC-AUC ({{model_version}})"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(credit_scoring_default_probability_bucket[5m])) by (le))",
+          "legendFormat": "Median Predicted Default Probability"
         }
       ]
     },
@@ -85,3 +89,4 @@
     }
   ]
 }
+

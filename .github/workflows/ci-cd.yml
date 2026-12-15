@@ -10,6 +10,7 @@ env:
   REGISTRY: ghcr.io
   API_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-api
   FRONTEND_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-frontend
+  TRAINER_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-trainer
 
 jobs:
   # Stage 1: Linting, Promtool Config Check & Full Pytest Suite (18 tests)
@@ -108,8 +109,32 @@ jobs:
           docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
 
           docker tag ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
+
+      - name: Build and Push Model Trainer image (SHA-pinned for Airflow) to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.trainer
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest
           docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
           docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
+
+      - name: Build and Push Model Trainer image (SHA-pinned for Airflow) to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.trainer
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest
 
   # Stage 3: Ephemeral Kind Staging Deployment & Smoke Tests (using verified GHCR SHA image)
   deploy-staging:
@@ -203,4 +228,5 @@ jobs:
           RESTORED_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
           echo "Restored image after rollback: $RESTORED_IMAGE"
           test "$RESTORED_IMAGE" = "$OLD_IMAGE"
+
 

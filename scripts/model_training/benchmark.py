@@ -93,7 +93,7 @@ def run_benchmarks():
         int8_stats = measure_latency(lambda: sess_int8.run(None, {"input": x_np}))
 
         batch_results[f"batch_{bs}"] = {
-            "pytorch": pt_stats,
+            ("pytorch_cuda" if has_cuda else "pytorch_cpu"): pt_stats, "pytorch_cuda_status": "measured" if has_cuda else "skipped (no CUDA GPU)",
             "onnx_fp32_cpu": fp32_stats,
             "onnx_int8_cpu": int8_stats
         }
@@ -143,7 +143,7 @@ def run_benchmarks():
         json.dump(report, f, indent=2)
 
     print(f"Size (FP32): {fp32_kb} KB | Size (INT8): {int8_kb} KB")
-    print(f"Batch 64 Median -> PyTorch: {batch_results['batch_64']['pytorch']['median_ms']} ms | "
+    print(f"Batch 64 Median -> PyTorch: {batch_results['batch_64']['pytorch_cuda' if has_cuda else 'pytorch_cpu']['median_ms']} ms | "
           f"ONNX FP32: {batch_results['batch_64']['onnx_fp32_cpu']['median_ms']} ms | "
           f"ONNX INT8: {batch_results['batch_64']['onnx_int8_cpu']['median_ms']} ms")
 

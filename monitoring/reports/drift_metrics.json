@@ -1,6 +1,6 @@
 {
   "window_size": 400,
-  "cooldown_active": true,
+  "cooldown_active": false,
   "data_drift": {
     "dataset_drift_detected": false,
     "drifted_features_share": 0.45,
@@ -13,13 +13,13 @@
   "model_performance_decay": {
     "status": "evaluated",
     "labeled_samples": 400,
-    "baseline_roc_auc": 0.9838,
-    "current_roc_auc": 0.977,
-    "current_f1": 0.8597,
-    "current_precision": 0.95,
-    "current_recall": 0.7851,
-    "current_brier_score": 0.0601,
-    "roc_auc_drop": 0.0068
+    "baseline_roc_auc": 0.984,
+    "current_roc_auc": 0.975,
+    "current_f1": 0.8649,
+    "current_precision": 0.9505,
+    "current_recall": 0.7934,
+    "current_brier_score": 0.0579,
+    "roc_auc_drop": 0.009
   },
-  "retraining_required": false
+  "retraining_required": true
 }

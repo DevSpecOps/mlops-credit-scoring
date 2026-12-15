@@ -9,7 +9,9 @@ from scripts.orchestration.dag_tasks import (
     promote_model_callable
 )
 
-REGISTRY_IMAGE = "ghcr.io/devspecops/mlops-credit-scoring/credit-scoring-trainer:latest"
+TRAINER_IMAGE_TAG = Variable.get("trainer_image_tag", default_var="sha-pinned-release")
+TRAINER_IMAGE = f"ghcr.io/devspecops/mlops-credit-scoring/credit-scoring-trainer:{TRAINER_IMAGE_TAG}"
+SERVICE_HEALTH_URL = "http://credit-scoring-service.production.svc.cluster.local/health"
 
 default_args = {
     "owner": "mlops-team",
@@ -22,7 +24,7 @@ default_args = {
 with DAG(
     dag_id="credit_scoring_retraining",
     default_args=default_args,
-    description="Closed-loop MLOps retraining pipeline: Drift -> Train -> Validate -> Promote -> Deploy -> Verify",
+    description="Closed-loop MLOps retraining pipeline: Drift -> Train -> Package S3 -> Validate -> Promote -> Deploy -> Verify",
     schedule_interval=timedelta(weeks=1),
     catchup=False,
     tags=["mlops", "credit-scoring", "retraining"],
@@ -36,21 +38,27 @@ with DAG(
     retrain_model = KubernetesPodOperator(
         task_id="retrain_and_quantize_model",
         namespace="production",
-        image=REGISTRY_IMAGE,
+        image=TRAINER_IMAGE,
         cmds=["sh", "-c"],
         arguments=[
-            "dvc pull -R || true && "
+            "set -e && "
+            "dvc pull data/processed.dvc && "
             "python scripts/model_training/train_nn.py && "
             "python scripts/model_training/onnx_conversion.py && "
             "python scripts/model_training/benchmark.py && "
-            "dvc push || true"
+            "python scripts/model_training/package_release.py && "
+            "dvc commit -f && dvc push && "
+            "mkdir -p /airflow/xcom && cp models/latest_manifest.json /airflow/xcom/return.json"
         ],
         name="credit-scoring-retrain-pod",
+        do_xcom_push=True,
         is_delete_operator_pod=True,
         get_logs=True,
         env_vars={
             "PYTHONPATH": "/app",
-            "DVC_REMOTE_URL": Variable.get("dvc_remote_url", default_var="s3://credit-scoring-mlops-production-bucket")
+            "S3_BUCKET": Variable.get("s3_bucket", default_var="credit-scoring-mlops-production-bucket"),
+            "S3_ACCESS_KEY": "{{ var.value.s3_access_key }}",
+            "S3_SECRET_KEY": "{{ var.value.s3_secret_key }}"
         },
     )
 
@@ -70,7 +78,12 @@ with DAG(
         image="bitnami/kubectl:latest",
         cmds=["sh", "-c"],
         arguments=[
-            "kubectl set env deployment/credit-scoring-api MODEL_VERSION={{ ti.xcom_pull(task_ids='promote_and_register_model') }} -n production && "
+            "set -e && "
+            "kubectl set env deployment/credit-scoring-api "
+            "MODEL_VERSION={{ ti.xcom_pull(task_ids='promote_and_register_model')['version'] }} "
+            "MODEL_URI={{ ti.xcom_pull(task_ids='promote_and_register_model')['artifact_uri'] }} "
+            "MODEL_SHA256={{ ti.xcom_pull(task_ids='promote_and_register_model')['model_sha256'] }} "
+            "-n production && "
             "kubectl rollout restart deployment/credit-scoring-api -n production && "
             "kubectl rollout status deployment/credit-scoring-api -n production --timeout=120s"
         ],
@@ -82,9 +95,17 @@ with DAG(
     verify_endpoint = KubernetesPodOperator(
         task_id="verify_production_endpoint",
         namespace="production",
-        image="curlimages/curl:8.5.0",
-        cmds=["sh", "-c"],
-        arguments=["curl -f http://cluster.local"],
+        image="python:3.11-slim",
+        cmds=["python", "-c"],
+        arguments=[
+            "import urllib.request, json; "
+            f"data = json.loads(urllib.request.urlopen('{SERVICE_HEALTH_URL}').read().decode()); "
+            "expected_ver = '{{ ti.xcom_pull(task_ids=\"promote_and_register_model\")[\"version\"] }}'; "
+            "expected_sha = '{{ ti.xcom_pull(task_ids=\"promote_and_register_model\")[\"model_sha256\"] }}'; "
+            "assert data['model_version'] == expected_ver, f'Version mismatch: {data}'; "
+            "assert data['model_sha256'] == expected_sha, f'SHA256 mismatch: {data}'; "
+            "print(f'Verified live API serving promoted release {expected_ver} ({expected_sha[:12]})')"
+        ],
         name="credit-scoring-verify-pod",
         is_delete_operator_pod=True,
         get_logs=True,
