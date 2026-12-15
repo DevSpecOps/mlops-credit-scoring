@@ -1,0 +1,19 @@
+{
+  "model_version": "v20261215-19b3b8e7",
+  "dataset_note": "Reproducible synthetic credit dataset (2000 samples, 20 features)",
+  "roc_auc": 0.9838,
+  "precision": 0.9646,
+  "recall": 0.9008,
+  "f1_score": 0.9316,
+  "brier_score": 0.038,
+  "confusion_matrix": [
+    [
+      275,
+      4
+    ],
+    [
+      12,
+      109
+    ]
+  ]
+}

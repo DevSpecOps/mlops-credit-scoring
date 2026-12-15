@@ -46,9 +46,24 @@ def test_small_sample_window_skips_retraining(tmp_path):
     assert summary["status"] == "skipped_insufficient_samples"
 
 
-def test_cooldown_prevents_retraining_storm(tmp_path):
+def test_cooldown_prevents_retraining_storm(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    reg_file = tmp_path / "registry.json"
+    reg_file.write_text(json.dumps(
+        {"champion": {"version": "v1", "promoted_at": datetime.now(timezone.utc).isoformat()}}))
+    monkeypatch.chdir(tmp_path)
+    import os
+    import shutil
+    os.makedirs("data/processed", exist_ok=True)
+    os.makedirs("models", exist_ok=True)
+    shutil.copy2("/app/data/processed/reference.csv", "data/processed/reference.csv")
+    shutil.copy2("/app/data/processed/current.csv", "data/processed/current.csv")
+    shutil.copy2("/app/models/scaler.pkl", "models/scaler.pkl")
+    shutil.copy2("/app/models/model_quantized.onnx", "models/model_quantized.onnx")
+    shutil.copy2("/app/models/metrics.json", "models/metrics.json")
+    shutil.copy2(reg_file, "models/registry.json")
+
     csv_path = generate_scenario("covariate_drift", output_path=str(tmp_path / "cov_cooldown.csv"))
-    # registry.json was just promoted in Iteration 3, so cooldown_hours=24 must suppress trigger
     triggered = run_drift_check(current_path=csv_path, cooldown_hours=24, inject_drift=False)
     assert triggered is False
     with open("monitoring/reports/drift_metrics.json") as f:

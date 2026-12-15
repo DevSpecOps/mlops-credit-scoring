@@ -13,13 +13,13 @@
   "model_performance_decay": {
     "status": "evaluated",
     "labeled_samples": 400,
-    "baseline_roc_auc": 0.984,
-    "current_roc_auc": 0.975,
-    "current_f1": 0.8649,
-    "current_precision": 0.9505,
+    "baseline_roc_auc": 0.985,
+    "current_roc_auc": 0.9793,
+    "current_f1": 0.8571,
+    "current_precision": 0.932,
     "current_recall": 0.7934,
-    "current_brier_score": 0.0579,
-    "roc_auc_drop": 0.009
+    "current_brier_score": 0.0537,
+    "roc_auc_drop": 0.0057
   },
   "retraining_required": true
 }

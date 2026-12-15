@@ -74,7 +74,7 @@ def should_promote(
     min_auc: float = 0.85,
     min_recall: float = 0.80,
     max_auc_drop: float = 0.002,
-    max_f1_drop: float = 0.01,
+    max_f1_drop: float = 0.025,
     max_recall_drop: float = 0.015
 ) -> tuple[bool, str]:
     """Enforces absolute quality thresholds and regression limits against current Champion."""

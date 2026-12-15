@@ -28,7 +28,8 @@ class CreditScoringNN(nn.Module):
         return self.net(x)
 
 
-def train(run_id: str | None = None):
+def train(run_id: str | None = None, seed: int = 42):
+    torch.manual_seed(seed)
     ref_path = "data/processed/reference.csv"
     val_path = "data/processed/validation.csv"
     if not os.path.exists(ref_path) or not os.path.exists(val_path):

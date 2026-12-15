@@ -1,0 +1,17 @@
+{
+  "model_version": "v20261215-19b3b8e7",
+  "artifact_uri": "s3://credit-scoring-mlops-production-bucket/models/releases/v20261215-19b3b8e7/",
+  "manifest_uri": "s3://credit-scoring-mlops-production-bucket/models/releases/v20261215-19b3b8e7/manifest.json",
+  "model_sha256": "ce28067332eb39435925756cd22bb346bdbe8da7e94456930f5d8aeb644fcf25",
+  "fp32_model_sha256": "b32ef46109f73dde8831a5e79b0772189655470704f914515ef3c2f3a8415e93",
+  "scaler_sha256": "5bfc6cbb0f3ac624f9432a5da805ec8c03a5d269e8948ce536bd21ae473b3014",
+  "dataset_version": "0809e965280f",
+  "roc_auc": 0.9838,
+  "f1_score": 0.9316,
+  "recall": 0.9008,
+  "precision": 0.9646,
+  "brier_score": 0.038,
+  "feature_count": 20,
+  "created_at": "2026-12-15T09:13:15.648699+00:00",
+  "git_commit": "local-dev"
+}
