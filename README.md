@@ -125,6 +125,9 @@ docker run --rm --entrypoint sh -v "${PWD}/infrastructure:/infra" -w /infra hash
 ### 4. Evidently AI Data Drift Report
 ![Stage 6 Drift Report](docs/screenshots/stage6-drift.png)
 
+### 5. Closed-Loop Retraining, S3 Verification & 19 E2E Tests
+![Stage 7 Closed-Loop](docs/screenshots/stage7-closed-loop.png)
+
 ## 14. Limitations & Honest Scope Notes
 * Synthetic Data: Due to banking privacy regulations, models and drift scenarios use reproducible synthetic datasets (seed=42).
 * Ephemeral CI Kubernetes vs Managed Cloud: CI/CD tests full rollouts, smoke tests, and container imageID rollbacks inside ephemeral Kind clusters, whereas Yandex Cloud Managed Kubernetes is validated statically via terraform fmt/validate to avoid ongoing cloud billing.

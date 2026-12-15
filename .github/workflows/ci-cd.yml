@@ -13,7 +13,6 @@ env:
   TRAINER_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-trainer
 
 jobs:
-  # Stage 1: Linting, Promtool Config Check & Full Pytest Suite (18 tests)
   test-and-validate:
     runs-on: ubuntu-latest
     steps:
@@ -40,12 +39,11 @@ jobs:
           docker run --rm --entrypoint promtool -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check config /etc/prometheus/prometheus.yml
           docker run --rm --entrypoint promtool -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check rules /etc/prometheus/alerts.yml
 
-      - name: Run full Pytest suite (18 tests)
+      - name: Run full Pytest suite (19 tests)
         env:
           PYTHONPATH: .
         run: pytest tests/ -v
 
-  # Stage 2: Build Once, Security Gate (Trivy HIGH/CRITICAL on Images + IaC) & Push to GHCR
   build-and-scan:
     runs-on: ubuntu-latest
     needs: test-and-validate
@@ -73,7 +71,7 @@ jobs:
           docker build -t ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} -f deployment/docker/Dockerfile.api .
           docker build -t ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
 
-      - name: Trivy Security Gate — Backend API (blocks on fixable HIGH/CRITICAL)
+      - name: Trivy Security Gate - Backend API (blocks on fixable HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@master
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
@@ -83,7 +81,7 @@ jobs:
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
 
-      - name: Trivy Security Gate — Frontend UI (blocks on fixable HIGH/CRITICAL)
+      - name: Trivy Security Gate - Frontend UI (blocks on fixable HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@master
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
@@ -101,14 +99,29 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push verified immutable SHA images to GHCR
+      - name: Push verified Backend API image to GHCR
         if: github.event_name != 'pull_request'
-        run: |
-          docker tag ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
-          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
-          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.api
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
 
-          docker tag ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
+      - name: Push verified Frontend UI image to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.frontend
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
 
       - name: Build and Push Model Trainer image (SHA-pinned for Airflow) to GHCR
         if: github.event_name != 'pull_request'
@@ -121,22 +134,7 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
             ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest
-          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
-          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
 
-      - name: Build and Push Model Trainer image (SHA-pinned for Airflow) to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.trainer
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest
-
-  # Stage 3: Ephemeral Kind Staging Deployment & Smoke Tests (using verified GHCR SHA image)
   deploy-staging:
     runs-on: ubuntu-latest
     needs: build-and-scan
@@ -175,13 +173,10 @@ jobs:
           PF_PID=$!
           sleep 3
           curl -f http://localhost:8080/health
-          curl -f -X POST http://localhost:8080/predict \
-            -H "Content-Type: application/json" \
-            -d '{"features": [0.1, -0.5, 1.2, 0.3, -0.8, 0.0, 0.4, -0.2, 0.9, -1.1, 0.2, 0.5, -0.3, 0.7, -0.6, 0.1, 0.8, -0.4, 0.3, -0.1]}'
+          curl -f -X POST http://localhost:8080/predict -H "Content-Type: application/json" -d '{"features": [0.1, -0.5, 1.2, 0.3, -0.8, 0.0, 0.4, -0.2, 0.9, -1.1, 0.2, 0.5, -0.3, 0.7, -0.6, 0.1, 0.8, -0.4, 0.3, -0.1]}'
           curl -f http://localhost:8080/metrics | grep credit_scoring_predictions_total
           kill $PF_PID
 
-  # Stage 4: Ephemeral Kind Production-Like Rollout & Strict Rollback Verification
   deploy-production-like:
     runs-on: ubuntu-latest
     needs: deploy-staging
@@ -210,10 +205,11 @@ jobs:
           kubectl apply -f deployment/kubernetes/ -n production
           kubectl rollout status deployment/credit-scoring-api -n production --timeout=120s
 
-      - name: Verify Rollback restores exact previous image digest
+      - name: Verify Rollback restores exact previous container imageID
         run: |
           OLD_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
-          echo "Active image before release: $OLD_IMAGE"
+          OLD_IMAGE_ID=$(kubectl get pods -l app=credit-scoring-api -n production -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="scoring-api")].imageID}')
+          echo "Active image before release: $OLD_IMAGE ($OLD_IMAGE_ID)"
 
           kubectl set image deployment/credit-scoring-api scoring-api=invalid-image:broken -n production
           if kubectl rollout status deployment/credit-scoring-api -n production --timeout=20s; then
@@ -226,7 +222,7 @@ jobs:
           kubectl rollout status deployment/credit-scoring-api -n production --timeout=90s
 
           RESTORED_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
-          echo "Restored image after rollback: $RESTORED_IMAGE"
+          RESTORED_IMAGE_ID=$(kubectl get pods -l app=credit-scoring-api -n production -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="scoring-api")].imageID}')
+          echo "Restored image after rollback: $RESTORED_IMAGE ($RESTORED_IMAGE_ID)"
           test "$RESTORED_IMAGE" = "$OLD_IMAGE"
-
-
+          test "$RESTORED_IMAGE_ID" = "$OLD_IMAGE_ID"
