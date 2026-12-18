@@ -17,7 +17,6 @@ env/
 *.tfstate
 *.tfstate.backup
 *.tfvars
-.terraform.lock.hcl
 
 # Jupyter & OS
 .ipynb_checkpoints/
@@ -29,3 +28,6 @@ Thumbs.db
 .idea/
 
 s3_local_mirror/
+
+/.mlops-fix-backup/
+/patch/

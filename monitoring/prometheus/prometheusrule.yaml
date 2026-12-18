@@ -1,0 +1,82 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: credit-scoring-alerts
+  namespace: monitoring
+  labels:
+    release: mlops-monitoring
+spec:
+  groups:
+    - name: credit_scoring_alerts
+      rules:
+        - alert: ScoringServiceDown
+          expr: up{job="credit-scoring-service"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Credit Scoring API is down"
+            description: "Prometheus cannot scrape a Credit Scoring API replica."
+
+        - alert: ScoringServiceTargetsMissing
+          expr: absent(up{job="credit-scoring-service"})
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Credit Scoring API targets disappeared"
+            description: "Prometheus cannot find any API targets."
+
+        - alert: HighInferenceLatency
+          expr: histogram_quantile(0.95, sum by (le, model_variant) (rate(credit_scoring_inference_latency_seconds_bucket[5m]))) > 0.1
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High inference latency"
+            description: "The p95 inference latency exceeded 100ms for model variant {{ $labels.model_variant }}."
+
+        - alert: HighRejectRateAnomaly
+          expr: (sum(rate(credit_scoring_predictions_total{decision="REJECT"}[10m])) / sum(rate(credit_scoring_predictions_total[10m])) > 0.85) and (sum(rate(credit_scoring_predictions_total[10m])) > 0.01)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Abnormal credit rejection rate"
+            description: "The rejection rate exceeded 85% while predictions were being processed."
+
+        - alert: HighPodCPUUsage
+          expr: sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container="scoring-api"}[5m])) > 0.45
+          for: 3m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High CPU usage on scoring API pod"
+            description: "CPU usage exceeded 450m on pod {{ $labels.pod }}."
+
+        - alert: HighContainerRestarts
+          expr: increase(kube_pod_container_status_restarts_total{container="scoring-api"}[15m]) > 2
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Frequent scoring API container restarts"
+            description: "Container {{ $labels.pod }} restarted more than twice in 15 minutes."
+
+        - alert: ModelPerformanceDegradation
+          expr: min by (model_version) (credit_scoring_validation_roc_auc) < 0.85
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Model ROC-AUC degraded"
+            description: "Validation ROC-AUC for model {{ $labels.model_version }} is below 0.85."
+
+        - alert: ValidationMetricMissing
+          expr: absent(credit_scoring_validation_roc_auc)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Validation ROC-AUC metric missing"
+            description: "Prometheus cannot find the model validation metric."

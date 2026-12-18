@@ -13,36 +13,50 @@ def compute_sha256(filepath: str) -> str:
     return h.hexdigest()
 
 
-def upload_release_to_storage(release_dir: str, bucket: str, prefix: str):
-    """Uploads versioned release files to S3-compatible storage (Yandex Object Storage / MinIO) or local S3 mirror."""
+def upload_release_to_storage(release_dir: str, bucket: str, prefix: str) -> None:
+    """Upload an immutable release to S3; allow a local mirror only outside production."""
     endpoint_url = os.getenv("S3_ENDPOINT_URL", "https://storage.yandexcloud.net")
-    access_key = os.getenv("S3_ACCESS_KEY")
-    secret_key = os.getenv("S3_SECRET_KEY")
+    region = os.getenv("AWS_DEFAULT_REGION", "ru-central1")
+    access_key = os.getenv("S3_ACCESS_KEY") or os.getenv("AWS_ACCESS_KEY_ID")
+    secret_key = os.getenv("S3_SECRET_KEY") or os.getenv("AWS_SECRET_ACCESS_KEY")
+    storage_mode = os.getenv("S3_STORAGE_MODE", "auto").strip().lower()
+    is_production = os.getenv("MLOPS_ENVIRONMENT", "local").strip().lower() == "production"
 
     files = ("model.onnx", "model_quantized.onnx", "scaler.pkl", "metrics.json", "manifest.json")
+    missing = [name for name in files if not os.path.isfile(os.path.join(release_dir, name))]
+    if missing:
+        raise FileNotFoundError(f"Release package is incomplete: {', '.join(missing)}")
 
     if access_key and secret_key:
         import boto3
+
         s3 = boto3.client(
             "s3",
             endpoint_url=endpoint_url,
+            region_name=region,
             aws_access_key_id=access_key,
             aws_secret_access_key=secret_key,
         )
-        for fname in files:
-            local_file = os.path.join(release_dir, fname)
-            if os.path.exists(local_file):
-                s3.upload_file(local_file, bucket, f"{prefix.rstrip('/')}/{fname}")
-        print(f"Uploaded all release artifacts to s3://{bucket}/{prefix}")
-    else:
-        # Local S3-compatible object store mirror for offline/CI execution without cloud keys
-        mirror_dir = os.path.join("s3_local_mirror", bucket, prefix)
-        os.makedirs(mirror_dir, exist_ok=True)
-        for fname in files:
-            local_file = os.path.join(release_dir, fname)
-            if os.path.exists(local_file):
-                shutil.copy2(local_file, os.path.join(mirror_dir, fname))
-        print(f"Mirrored release artifacts to local object store: {mirror_dir}")
+        for filename in files:
+            s3.upload_file(
+                os.path.join(release_dir, filename),
+                bucket,
+                f"{prefix.rstrip('/')}/{filename}",
+            )
+        print(f"Uploaded release artifacts to s3://{bucket}/{prefix.rstrip('/')}")
+        return
+
+    if storage_mode == "s3" or is_production or storage_mode not in {"auto", "local", "mirror"}:
+        raise RuntimeError(
+            "S3 release upload is required but credentials are missing. "
+            "Set S3_ACCESS_KEY/S3_SECRET_KEY (or AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY)."
+        )
+
+    mirror_dir = os.path.join("s3_local_mirror", bucket, prefix)
+    os.makedirs(mirror_dir, exist_ok=True)
+    for filename in files:
+        shutil.copy2(os.path.join(release_dir, filename), os.path.join(mirror_dir, filename))
+    print(f"Mirrored release artifacts locally: {mirror_dir}")
 
 
 def build_release_manifest() -> dict:
@@ -55,7 +69,6 @@ def build_release_manifest() -> dict:
     fp32_dst = os.path.join(release_dir, "model.onnx")
     int8_dst = os.path.join(release_dir, "model_quantized.onnx")
     scaler_dst = os.path.join(release_dir, "scaler.pkl")
-
     shutil.copy2("models/model.onnx", fp32_dst)
     shutil.copy2("models/model_quantized.onnx", int8_dst)
     shutil.copy2("models/scaler.pkl", scaler_dst)
@@ -67,7 +80,6 @@ def build_release_manifest() -> dict:
     prefix = f"models/releases/{version}"
     artifact_uri = f"s3://{bucket}/{prefix}/"
     manifest_uri = f"{artifact_uri}manifest.json"
-
     manifest = {
         "model_version": version,
         "artifact_uri": artifact_uri,
@@ -83,9 +95,8 @@ def build_release_manifest() -> dict:
         "brier_score": metrics["brier_score"],
         "feature_count": 20,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "git_commit": os.getenv("GIT_COMMIT", "local-dev")
+        "git_commit": os.getenv("GIT_COMMIT", "local-dev"),
     }
-
     manifest_path = os.path.join(release_dir, "manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)

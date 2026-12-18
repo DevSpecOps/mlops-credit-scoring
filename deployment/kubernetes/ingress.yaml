@@ -2,10 +2,8 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: credit-scoring-ingress
-  annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
 spec:
-  ingressClassName: nginx
+  ingressClassName: traefik
   rules:
     - host: scoring.local
       http:
@@ -14,6 +12,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: credit-scoring-service
+                name: credit-scoring-frontend-service
                 port:
                   number: 80

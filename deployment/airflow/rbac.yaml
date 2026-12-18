@@ -1,0 +1,108 @@
+# Apply after namespaces production and airflow exist:
+#   kubectl apply -f deployment/airflow/rbac.yaml
+# Configure the Airflow scheduler/workers to run as airflow/airflow-worker.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: production
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: airflow
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow-worker
+  namespace: airflow
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow-trainer
+  namespace: production
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow-deployer
+  namespace: production
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow-verifier
+  namespace: production
+---
+# Permissions used by KubernetesPodOperator to create, inspect, stream logs
+# from, and clean up task Pods in the production namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-kpo
+  namespace: production
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "delete", "get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-kpo
+  namespace: production
+subjects:
+  - kind: ServiceAccount
+    name: airflow-worker
+    namespace: airflow
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: airflow-kpo
+---
+# The kubectl task Pod gets only the permissions needed to update and observe
+# the scoring API Deployment. It cannot edit Secrets or other workloads.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-api-deployer
+  namespace: production
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["credit-scoring-api"]
+    verbs: ["get", "patch", "update", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["scoring-api-config"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-api-deployer
+  namespace: production
+subjects:
+  - kind: ServiceAccount
+    name: airflow-deployer
+    namespace: production
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: airflow-api-deployer

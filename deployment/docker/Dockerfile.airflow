@@ -1,0 +1,39 @@
+# Airflow 3.4.1 is supported with Kubernetes 1.35; use official constraints
+# for the Airflow core and provider dependency set.
+FROM apache/airflow:3.4.1-python3.11
+
+ARG AIRFLOW_VERSION=3.4.1
+ARG PYTHON_VERSION=3.11
+ARG KUBERNETES_PROVIDER_VERSION=12.0.0
+ARG STANDARD_PROVIDER_VERSION=1.22.1
+
+COPY requirements-airflow.txt /tmp/requirements-airflow.txt
+RUN pip install --no-cache-dir \
+    "apache-airflow[cncf.kubernetes]==${AIRFLOW_VERSION}" \
+    --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt" && \
+    pip install --no-cache-dir \
+    "apache-airflow==${AIRFLOW_VERSION}" \
+    "apache-airflow-providers-cncf-kubernetes==${KUBERNETES_PROVIDER_VERSION}" \
+    "apache-airflow-providers-standard==${STANDARD_PROVIDER_VERSION}" \
+    -r /tmp/requirements-airflow.txt && \
+    python -m pip check
+
+# Airflow 3.x images include Git; keep the project tree writable by airflow.
+WORKDIR /opt/airflow/project
+RUN mkdir -p .dvc
+COPY --chown=airflow:0 .dvc/config ./.dvc/config
+COPY --chown=airflow:0 .dvcignore dvc.yaml ./
+COPY --chown=airflow:0 scripts/ ./scripts/
+COPY --chown=airflow:0 monitoring/ ./monitoring/
+COPY --chown=airflow:0 requirements-airflow.txt ./
+
+# Bootstrap a minimal Git SCM so DVC can pull the exact DVC lock snapshot.
+RUN git init && \
+    git config user.name "MLOps Airflow Image" && \
+    git config user.email "airflow-image@localhost.invalid" && \
+    git add .dvc .dvcignore dvc.yaml scripts monitoring requirements-airflow.txt && \
+    git commit -m "Initialize immutable Airflow project snapshot"
+
+ENV PYTHONPATH=/opt/airflow/project \
+    MLOPS_ENVIRONMENT=production \
+    AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/scripts/orchestration

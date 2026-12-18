@@ -1,27 +1,42 @@
+# syntax=docker/dockerfile:1.7
 FROM python:3.11-slim AS builder
 
 WORKDIR /build
-COPY requirements-monitoring.txt .
+COPY requirements-trainer.txt .
 
-RUN pip install --upgrade pip && \
-    pip install --user --no-cache-dir torch==2.1.1 torchvision==0.16.1 --extra-index-url https://pytorch.org/whl/cpu && \
-    pip install --user --no-cache-dir -r requirements-monitoring.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install --upgrade pip && \
+    python -m pip install --user --index-url https://download.pytorch.org/whl/cpu torch==2.1.1+cpu && \
+    python -m pip install --user -r requirements-trainer.txt
 
 FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    PATH=/root/.local/bin:$PATH
+
+# DVC requires a Git SCM context. The image gets a minimal source snapshot,
+# not the developer's complete .git history.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends git ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
-
 COPY --from=builder /root/.local /root/.local
-ENV PATH=/root/.local/bin:$PATH
-ENV PYTHONPATH=/app
 
-RUN pip uninstall -y pydantic && \
-    pip install --user --no-cache-dir pydantic==1.10.14 && \
-    pip install --user --no-cache-dir --upgrade --no-deps onnx==1.17.0
-
-# Copy DVC metadata & project scripts (credentials injected at runtime via K8s Secret)
-COPY .dvc/ ./.dvc/
+RUN mkdir -p .dvc
+COPY .dvc/config ./.dvc/config
 COPY .dvcignore dvc.yaml ./
+COPY requirements-trainer.txt ./
 COPY scripts/ ./scripts/
 COPY monitoring/ ./monitoring/
 
-CMD ["sh", "-c", "python scripts/data/generate_dataset.py && python scripts/model_training/train_nn.py && python scripts/model_training/onnx_conversion.py && python scripts/model_training/benchmark.py && python scripts/model_training/package_release.py"]
+RUN git init && \
+    git config user.name "MLOps Trainer Image" && \
+    git config user.email "trainer-image@localhost.invalid" && \
+    git add .dvc .dvcignore dvc.yaml requirements-trainer.txt scripts monitoring && \
+    git commit -m "Initialize immutable trainer source snapshot"
+
+# KubernetesPodOperator overrides CMD. This default remains useful for local runs.
+CMD ["sh", "-c", "set -eu; dvc repro --force; git add dvc.lock; if ! git diff --cached --quiet; then git -c user.name='MLOps Trainer' -c user.email=trainer-image@localhost.invalid commit -m 'Record DVC pipeline lock'; fi; dvc push; python scripts/orchestration/publish_dvc_state.py"]

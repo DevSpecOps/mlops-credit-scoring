@@ -1,0 +1,28 @@
+# The Trainer/Airflow images generate or fetch runtime assets; they must not
+# receive developer datasets, trained model files, local caches or credentials.
+.git
+.env
+.env.*
+**/config.local
+.terraform/
+**/.terraform/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.dvc/cache/
+.dvc/tmp/
+.dvc/plots/
+data/
+models/
+mlruns/
+s3_local_mirror/
+logs/
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -30,14 +30,61 @@ jobs:
           pip install flake8 pytest httpx onnx==1.17.0 pandas==2.1.3 evidently==0.4.11 "pydantic<2.0.0"
           pip install -r requirements-api.txt
           pip install torch==2.1.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install pyyaml==6.0.2
 
       - name: Lint Python codebase with flake8
         run: flake8 api/ scripts/ tests/ monitoring/ --max-line-length=120 --ignore=E501,W503
 
       - name: Validate Prometheus & Alerting rules with promtool
+        shell: bash
         run: |
-          docker run --rm --entrypoint promtool -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check config /etc/prometheus/prometheus.yml
-          docker run --rm --entrypoint promtool -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check rules /etc/prometheus/alerts.yml
+          PROMETHEUS_IMAGE="prom/prometheus:v3.16.0"
+
+          # 1. Validate standalone Prometheus configuration
+          docker run --rm \
+            --entrypoint promtool \
+            -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus:ro" \
+            "$PROMETHEUS_IMAGE" \
+            check config /etc/prometheus/prometheus.yml
+
+          # 2. Validate standalone alerting rules
+          docker run --rm \
+            --entrypoint promtool \
+            -v "${{ github.workspace }}/monitoring/prometheus:/etc/prometheus:ro" \
+            "$PROMETHEUS_IMAGE" \
+            check rules /etc/prometheus/alerts.yml
+
+          # 3. Extract Kubernetes PrometheusRule groups for promtool
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import yaml
+
+          source = Path("monitoring/prometheus/prometheusrule.yaml")
+          document = yaml.safe_load(source.read_text(encoding="utf-8"))
+
+          assert document["apiVersion"] == "monitoring.coreos.com/v1"
+          assert document["kind"] == "PrometheusRule"
+
+          groups = document["spec"]["groups"]
+          assert groups, "PrometheusRule contains no groups"
+
+          output = Path(os.environ["RUNNER_TEMP"]) / "kubernetes-alerts.yml"
+          output.write_text(
+              yaml.safe_dump({"groups": groups}, sort_keys=False),
+              encoding="utf-8",
+          )
+
+          print(f"Extracted {sum(len(g['rules']) for g in groups)} rules")
+          print(f"Temporary file: {output}")
+          PY
+
+          # 4. Validate Kubernetes alerting rules
+          docker run --rm \
+            --entrypoint promtool \
+            -v "${RUNNER_TEMP}/kubernetes-alerts.yml:/etc/prometheus/kubernetes-alerts.yml:ro" \
+            "$PROMETHEUS_IMAGE" \
+            check rules /etc/prometheus/kubernetes-alerts.yml
 
       - name: Run full Pytest suite (19 tests)
         env:
@@ -54,9 +101,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
       - name: Scan Terraform & Kubernetes manifests (Trivy Config)
         uses: aquasecurity/trivy-action@master
         with:
@@ -66,12 +110,19 @@ jobs:
           exit-code: "0"
           severity: "CRITICAL"
 
-      - name: Build Backend API & Frontend UI images once
+      - name: Build Backend API & Frontend UI images
         run: |
-          docker build -t ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} -f deployment/docker/Dockerfile.api .
-          docker build -t ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} -f deployment/docker/Dockerfile.frontend .
+          docker build \
+            -t ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }} \
+            -t ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest \
+            -f deployment/docker/Dockerfile.api .
 
-      - name: Trivy Security Gate - Backend API (blocks on fixable HIGH/CRITICAL)
+          docker build \
+            -t ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} \
+            -t ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest \
+            -f deployment/docker/Dockerfile.frontend .
+
+      - name: Trivy Security Gate - Backend API
         uses: aquasecurity/trivy-action@master
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
@@ -81,10 +132,29 @@ jobs:
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
 
-      - name: Trivy Security Gate - Frontend UI (blocks on fixable HIGH/CRITICAL)
+      - name: Trivy Security Gate - Frontend UI
         uses: aquasecurity/trivy-action@master
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
+      - name: Build Model Trainer image
+        if: github.event_name != 'pull_request'
+        run: |
+          docker build \
+            -t ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }} \
+            -t ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest \
+            -f deployment/docker/Dockerfile.trainer .
+
+      - name: Trivy Security Gate - Model Trainer
+        if: github.event_name != 'pull_request'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
           format: "table"
           exit-code: "1"
           ignore-unfixed: true
@@ -99,51 +169,40 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push verified Backend API image to GHCR
+      - name: Push verified API and Frontend images to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.api
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
+        run: |
+          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
 
-      - name: Push verified Frontend UI image to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.frontend
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
+          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:latest
 
-      - name: Build and Push Model Trainer image (SHA-pinned for Airflow) to GHCR
+      - name: Push verified Model Trainer image to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deployment/docker/Dockerfile.trainer
-          push: true
-          provenance: false
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest
+        run: |
+          docker push ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest
 
   deploy-staging:
     runs-on: ubuntu-latest
     needs: build-and-scan
     if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Pull verified GHCR images (no rebuild)
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull verified GHCR images
         run: |
           docker pull ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
           docker pull ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
@@ -171,19 +230,31 @@ jobs:
         run: |
           kubectl port-forward svc/credit-scoring-service 8080:80 -n staging &
           PF_PID=$!
+          trap 'kill $PF_PID 2>/dev/null || true' EXIT
           sleep 3
           curl -f http://localhost:8080/health
-          curl -f -X POST http://localhost:8080/predict -H "Content-Type: application/json" -d '{"features": [0.1, -0.5, 1.2, 0.3, -0.8, 0.0, 0.4, -0.2, 0.9, -1.1, 0.2, 0.5, -0.3, 0.7, -0.6, 0.1, 0.8, -0.4, 0.3, -0.1]}'
+          curl -f -X POST http://localhost:8080/predict \
+            -H "Content-Type: application/json" \
+            -d '{"features": [0.1, -0.5, 1.2, 0.3, -0.8, 0.0, 0.4, -0.2, 0.9, -1.1, 0.2, 0.5, -0.3, 0.7, -0.6, 0.1, 0.8, -0.4, 0.3, -0.1]}'
           curl -f http://localhost:8080/metrics | grep credit_scoring_predictions_total
-          kill $PF_PID
 
   deploy-production-like:
     runs-on: ubuntu-latest
     needs: deploy-staging
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull verified GHCR images
         run: |

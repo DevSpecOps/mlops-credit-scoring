@@ -1,0 +1,36 @@
+# Local credentials and developer state
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+**/config.local
+
+# Python/tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Terraform and DVC caches are not required in the application images
+**/.terraform/
+**/.terraform.lock.hcl
+.dvc/cache/
+.dvc/tmp/
+.dvc/plots/
+
+# Runtime data, artifacts, experiment logs and local mirrors are fetched/generated at runtime
+data/
+mlruns/
+s3_local_mirror/
+logs/
+*.log
+
+# Local editor/OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
