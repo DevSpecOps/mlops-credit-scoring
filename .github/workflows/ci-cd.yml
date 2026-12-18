@@ -285,23 +285,122 @@ jobs:
           kubectl rollout status deployment/credit-scoring-api -n production --timeout=120s
 
       - name: Verify Rollback restores exact previous container imageID
+        shell: bash
         run: |
-          OLD_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
-          OLD_IMAGE_ID=$(kubectl get pods -l app=credit-scoring-api -n production -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="scoring-api")].imageID}')
-          echo "Active image before release: $OLD_IMAGE ($OLD_IMAGE_ID)"
+          set -euo pipefail
 
-          kubectl set image deployment/credit-scoring-api scoring-api=invalid-image:broken -n production
-          if kubectl rollout status deployment/credit-scoring-api -n production --timeout=20s; then
-            echo "Expected rollout failure did not occur!"
+          DEPLOYMENT="credit-scoring-api"
+          NAMESPACE="production"
+          CONTAINER="scoring-api"
+          SELECTOR="app=credit-scoring-api"
+
+          get_ready_image_ids() {
+            kubectl get pods -l "$SELECTOR" -n "$NAMESPACE" -o json |
+              jq -r --arg container "$CONTAINER" '
+                .items[]
+                | select(.status.phase == "Running")
+                | .status.containerStatuses[]?
+                | select(.name == $container and .ready == true)
+                | select((.imageID // "") != "")
+                | .imageID
+              '
+          }
+
+          echo "Waiting for current production-like deployment..."
+          kubectl rollout status "deployment/$DEPLOYMENT" -n "$NAMESPACE" --timeout=120s
+
+          OLD_IMAGE=$(kubectl get deployment "$DEPLOYMENT" -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
+
+          DESIRED_REPLICAS=$(kubectl get deployment "$DEPLOYMENT" -n "$NAMESPACE" \
+            -o json | jq -r '.spec.replicas // 1')
+
+          if [[ -z "$OLD_IMAGE" ]]; then
+            echo "ERROR: Could not determine the original deployment image."
             exit 1
           fi
 
-          echo "Broken release detected! Executing kubectl rollout undo..."
-          kubectl rollout undo deployment/credit-scoring-api -n production
-          kubectl rollout status deployment/credit-scoring-api -n production --timeout=90s
+          OLD_IMAGE_IDS=$(get_ready_image_ids)
+          OLD_READY_COUNT=$(printf '%s\n' "$OLD_IMAGE_IDS" | sed '/^$/d' | wc -l | tr -d ' ')
+          OLD_IMAGE_ID=$(printf '%s\n' "$OLD_IMAGE_IDS" | sed '/^$/d' | sort -u)
+          OLD_UNIQUE_COUNT=$(printf '%s\n' "$OLD_IMAGE_ID" | sed '/^$/d' | wc -l | tr -d ' ')
 
-          RESTORED_IMAGE=$(kubectl get deployment credit-scoring-api -n production -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
-          RESTORED_IMAGE_ID=$(kubectl get pods -l app=credit-scoring-api -n production -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="scoring-api")].imageID}')
-          echo "Restored image after rollback: $RESTORED_IMAGE ($RESTORED_IMAGE_ID)"
-          test "$RESTORED_IMAGE" = "$OLD_IMAGE"
-          test "$RESTORED_IMAGE_ID" = "$OLD_IMAGE_ID"
+          echo "Original image: $OLD_IMAGE"
+          echo "Ready replicas: $OLD_READY_COUNT / $DESIRED_REPLICAS"
+          echo "Original imageID: $OLD_IMAGE_ID"
+
+          if [[ "$OLD_READY_COUNT" -lt "$DESIRED_REPLICAS" || "$OLD_UNIQUE_COUNT" -ne 1 ]]; then
+            echo "ERROR: Original deployment does not have the expected ready replicas or consistent imageID."
+            kubectl get pods -l "$SELECTOR" -n "$NAMESPACE" -o wide
+            exit 1
+          fi
+
+          echo "=== SIMULATE BROKEN RELEASE ==="
+
+          kubectl set image "deployment/$DEPLOYMENT" \
+            "$CONTAINER=invalid-image:broken" -n "$NAMESPACE"
+
+          if kubectl rollout status "deployment/$DEPLOYMENT" -n "$NAMESPACE" --timeout=20s; then
+            echo "ERROR: Expected broken rollout to fail."
+            exit 1
+          fi
+
+          echo "Broken rollout detected. Executing rollback..."
+
+          kubectl rollout undo "deployment/$DEPLOYMENT" -n "$NAMESPACE"
+
+          kubectl rollout status "deployment/$DEPLOYMENT" -n "$NAMESPACE" --timeout=120s
+
+          echo "=== VERIFY RESTORED DEPLOYMENT ==="
+
+          RESTORED_IMAGE=$(kubectl get deployment "$DEPLOYMENT" -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[?(@.name=="scoring-api")].image}')
+
+          RESTORED_READY_COUNT=0
+          RESTORED_IMAGE_IDS=""
+
+          for attempt in $(seq 1 30); do
+            READY_REPLICAS=$(kubectl get deployment "$DEPLOYMENT" -n "$NAMESPACE" \
+              -o json | jq -r '.status.readyReplicas // 0')
+
+            RESTORED_IMAGE_IDS=$(get_ready_image_ids)
+            RESTORED_READY_COUNT=$(printf '%s\n' "$RESTORED_IMAGE_IDS" | sed '/^$/d' | wc -l | tr -d ' ')
+
+            if [[ "$READY_REPLICAS" -ge "$DESIRED_REPLICAS" && \
+                  "$RESTORED_READY_COUNT" -ge "$DESIRED_REPLICAS" ]]; then
+              break
+            fi
+
+            echo "Waiting for restored replicas (attempt ${attempt}/30): $READY_REPLICAS / $DESIRED_REPLICAS"
+            sleep 2
+          done
+
+          RESTORED_IMAGE_ID=$(printf '%s\n' "$RESTORED_IMAGE_IDS" | sed '/^$/d' | sort -u)
+          RESTORED_UNIQUE_COUNT=$(printf '%s\n' "$RESTORED_IMAGE_ID" | sed '/^$/d' | wc -l | tr -d ' ')
+
+          echo "Original image: $OLD_IMAGE"
+          echo "Restored image: $RESTORED_IMAGE"
+          echo "Original imageID: $OLD_IMAGE_ID"
+          echo "Restored imageID: $RESTORED_IMAGE_ID"
+          echo "Restored ready replicas: $RESTORED_READY_COUNT / $DESIRED_REPLICAS"
+
+          if [[ "$RESTORED_IMAGE" != "$OLD_IMAGE" ]]; then
+            echo "ERROR: Restored image tag differs from original."
+            kubectl get pods -l "$SELECTOR" -n "$NAMESPACE" -o wide
+            exit 1
+          fi
+
+          if [[ "$RESTORED_READY_COUNT" -lt "$DESIRED_REPLICAS" || \
+                "$RESTORED_UNIQUE_COUNT" -ne 1 ]]; then
+            echo "ERROR: Restored deployment does not have all expected ready replicas."
+            kubectl get pods -l "$SELECTOR" -n "$NAMESPACE" -o wide
+            exit 1
+          fi
+
+          if [[ "$RESTORED_IMAGE_ID" != "$OLD_IMAGE_ID" ]]; then
+            echo "ERROR: Restored imageID differs from original."
+            kubectl get pods -l "$SELECTOR" -n "$NAMESPACE" -o wide
+            exit 1
+          fi
+
+          echo "ROLLBACK VERIFICATION: PASS"
