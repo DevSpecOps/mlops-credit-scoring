@@ -6,6 +6,17 @@ ARG AIRFLOW_VERSION=3.4.1
 ARG PYTHON_VERSION=3.11
 ARG KUBERNETES_PROVIDER_VERSION=12.0.0
 ARG STANDARD_PROVIDER_VERSION=1.22.1
+# SECURITY-HARDENING: targeted Debian security package updates
+# Upgrade only the Debian packages reported vulnerable by the blocking Trivy scan.
+# passwd pulls the matching login.defs package as an apt dependency.
+USER root
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends --only-upgrade \
+        linux-libc-dev \
+        passwd && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+USER airflow
 
 COPY requirements-airflow.txt /tmp/requirements-airflow.txt
 RUN pip install --no-cache-dir \
@@ -16,6 +27,7 @@ RUN pip install --no-cache-dir \
     "apache-airflow-providers-cncf-kubernetes==${KUBERNETES_PROVIDER_VERSION}" \
     "apache-airflow-providers-standard==${STANDARD_PROVIDER_VERSION}" \
     -r /tmp/requirements-airflow.txt && \
+    python -m pip uninstall -y apache-airflow-providers-google ray && \
     python -m pip check
 
 # Airflow 3.x images include Git; keep the project tree writable by airflow.
@@ -37,3 +49,5 @@ RUN git init && \
 ENV PYTHONPATH=/opt/airflow/project \
     MLOPS_ENVIRONMENT=production \
     AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/scripts/orchestration
+
+USER airflow

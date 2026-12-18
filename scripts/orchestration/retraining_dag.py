@@ -73,13 +73,11 @@ with DAG(
             "commit -m 'Record DVC pipeline lock'; fi; "
             "dvc push; "
             "python scripts/orchestration/publish_dvc_state.py; "
-            "test -s models/latest_manifest.json; "
-            "mkdir -p /airflow/xcom; "
-            "cp models/latest_manifest.json /airflow/xcom/return.json",
+            "test -s models/latest_manifest.json",
         ],
         name="credit-scoring-retrain-pod",
         service_account_name="airflow-trainer",
-        do_xcom_push=True,
+        do_xcom_push=False,
         is_delete_operator_pod=True,
         get_logs=True,
         startup_timeout_seconds=300,

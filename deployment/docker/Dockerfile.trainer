@@ -1,31 +1,44 @@
 # syntax=docker/dockerfile:1.7
+
 FROM python:3.11-slim AS builder
 
 WORKDIR /build
+
 COPY requirements-trainer.txt .
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip && \
-    python -m pip install --user --index-url https://download.pytorch.org/whl/cpu torch==2.1.1+cpu && \
+    python -m pip install --user \
+        --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.10.0 && \
     python -m pip install --user -r requirements-trainer.txt
 
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app \
+    PYTHONPATH=/app:/root/.local/lib/python3.11/site-packages \
+    HOME=/home/app \
     PATH=/root/.local/bin:$PATH
 
-# DVC requires a Git SCM context. The image gets a minimal source snapshot,
-# not the developer's complete .git history.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends git ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
+    apt-get upgrade -y --no-install-recommends && \
+    apt-get install -y --no-install-recommends \
+        git \
+        ca-certificates && \
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd --system app && \
+    useradd --system --uid 10001 --gid app --create-home --home-dir /home/app --shell /usr/sbin/nologin app
 
 WORKDIR /app
+
 COPY --from=builder /root/.local /root/.local
 
+# Remove unused global build tooling from the runtime image.
+RUN python -m pip uninstall -y setuptools wheel
+
 RUN mkdir -p .dvc
+
 COPY .dvc/config ./.dvc/config
 COPY .dvcignore dvc.yaml ./
 COPY requirements-trainer.txt ./
@@ -38,5 +51,9 @@ RUN git init && \
     git add .dvc .dvcignore dvc.yaml requirements-trainer.txt scripts monitoring && \
     git commit -m "Initialize immutable trainer source snapshot"
 
-# KubernetesPodOperator overrides CMD. This default remains useful for local runs.
+RUN chown -R 10001:10001 /app /home/app && \
+    chmod 755 /root && chmod -R a+rX /root/.local
+
+USER 10001:10001
+
 CMD ["sh", "-c", "set -eu; dvc repro --force; git add dvc.lock; if ! git diff --cached --quiet; then git -c user.name='MLOps Trainer' -c user.email=trainer-image@localhost.invalid commit -m 'Record DVC pipeline lock'; fi; dvc push; python scripts/orchestration/publish_dvc_state.py"]

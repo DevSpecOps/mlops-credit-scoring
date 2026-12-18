@@ -379,19 +379,21 @@ def check_drift_callable(**context: Any) -> bool:
 
 
 def validate_and_compare_callable(**context: Any) -> dict[str, Any]:
-    """Download the candidate from S3, verify its digest, and evaluate hold-out metrics."""
-    ti = context.get("ti")
-    xcom_meta = ti.xcom_pull(task_ids="retrain_and_quantize_model") if ti else None
-    if isinstance(xcom_meta, dict) and xcom_meta.get("artifact_uri"):
-        artifact_uri = str(xcom_meta["artifact_uri"])
-    else:
-        manifest_path = PROJECT_ROOT / "models/latest_manifest.json"
-        if not manifest_path.is_file():
-            raise FileNotFoundError("Trainer XCom is missing and models/latest_manifest.json does not exist.")
-        with manifest_path.open(encoding="utf-8") as handle:
-            artifact_uri = json.load(handle)["artifact_uri"]
-
+    """Restore the DVC-published trainer manifest and evaluate hold-out metrics."""
     _ensure_dvc_assets()
+
+    manifest_path = PROJECT_ROOT / "models/latest_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(
+            "DVC pull completed but models/latest_manifest.json does not exist."
+        )
+    with manifest_path.open(encoding="utf-8") as handle:
+        manifest_meta = json.load(handle)
+    if not isinstance(manifest_meta, dict):
+        raise ValueError("models/latest_manifest.json must contain a JSON object.")
+    artifact_uri = str(manifest_meta.get("artifact_uri", "")).strip()
+    if not artifact_uri:
+        raise ValueError("models/latest_manifest.json does not define artifact_uri.")
     staging_dir = Path("/tmp/airflow_candidate_eval")
     if staging_dir.exists():
         shutil.rmtree(staging_dir)

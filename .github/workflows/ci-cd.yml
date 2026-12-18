@@ -33,11 +33,8 @@ jobs:
       - name: Lint Python codebase with flake8
         run: |
           docker run --rm \
-            -v "${{ github.workspace }}:/workspace" \
-            -w /workspace \
             credit-scoring-test:ci \
             flake8 api/ scripts/ tests/ monitoring/ --max-line-length=120 --ignore=E501,W503
-
       - name: Validate Prometheus & Alerting rules with promtool
         shell: bash
         run: |
@@ -65,12 +62,12 @@ jobs:
           # 3. Extract Kubernetes PrometheusRule groups
           # using the same PyYAML version as the Docker test environment.
           docker run --rm -i \
-            -v "${{ github.workspace }}:/workspace" \
-            -v "${RUNNER_TEMP}:/ci-tmp" \
+            -v "${{ github.workspace }}:/workspace:ro" \
             -w /workspace \
             credit-scoring-test:ci \
-            python - <<'PY'
+            python - <<'PY' > "$RUNNER_TEMP/kubernetes-alerts.yml"
           from pathlib import Path
+          import sys
           import yaml
 
           source = Path("monitoring/prometheus/prometheusrule.yaml")
@@ -82,13 +79,8 @@ jobs:
           groups = document["spec"]["groups"]
           assert groups, "PrometheusRule contains no groups"
 
-          output = Path("/ci-tmp/kubernetes-alerts.yml")
-          output.write_text(
-              yaml.safe_dump({"groups": groups}, sort_keys=False),
-              encoding="utf-8",
-          )
-
-          print(f"Extracted {sum(len(g['rules']) for g in groups)} rules")
+          print(yaml.safe_dump({"groups": groups}, sort_keys=False), end="")
+          print(f"Extracted {sum(len(g['rules']) for g in groups)} rules", file=sys.stderr)
           PY
 
           # 4. Validate Kubernetes alerting rules
@@ -101,8 +93,6 @@ jobs:
       - name: Run full Pytest suite
         run: |
           docker run --rm \
-            -v "${{ github.workspace }}:/workspace" \
-            -w /workspace \
             credit-scoring-test:ci \
             python -m pytest tests/ -v
   build-and-scan:
@@ -116,13 +106,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Scan Terraform & Kubernetes manifests (Trivy Config)
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: "config"
           scan-ref: "."
+          skip-dirs: ".mlops-fix-backup,patch"
           format: "table"
-          exit-code: "0"
-          severity: "CRITICAL"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
 
       - name: Build Backend API & Frontend UI images
         run: |
@@ -137,7 +128,7 @@ jobs:
             -f deployment/docker/Dockerfile.frontend .
 
       - name: Trivy Security Gate - Backend API
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ github.sha }}
           format: "table"
@@ -145,9 +136,10 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
+          trivyignores: ".trivyignore.yaml"
 
       - name: Trivy Security Gate - Frontend UI
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
           format: "table"
@@ -155,6 +147,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
+          trivyignores: ".trivyignore.yaml"
 
       - name: Build Model Trainer image
         if: github.event_name != 'pull_request'
@@ -174,6 +167,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
+          trivyignores: ".trivyignore.yaml"
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'

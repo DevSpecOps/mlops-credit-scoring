@@ -1,0 +1,11 @@
+vulnerabilities:
+  - id: CVE-2025-47273
+    purls:
+      - "pkg:pypi/setuptools@70.3.0"
+    expired_at: 2027-03-18
+    statement: >-
+      Narrow false-positive exception for the setuptools 70.3.0 component
+      embedded in pip/_vendor/bom.cdx.json. The scanned Airflow runtime has
+      setuptools 84.2.1 installed, while pip vendors only a stripped
+      pkg_resources subset; setuptools/package_index.py is absent from both
+      the installed package and pip vendor tree. Re-evaluate before expiry.

@@ -14,14 +14,14 @@ def export_and_validate():
 
     torch.onnx.export(
         model,
-        dummy_input,
+        (dummy_input,),
         onnx_path,
         export_params=True,
-        opset_version=14,
-        do_constant_folding=True,
+        opset_version=18,
         input_names=["input"],
         output_names=["output"],
-        dynamic_axes={"input": {0: "batch_size"}, "output": {0: "batch_size"}}
+        dynamic_shapes=({0: torch.export.Dim("batch_size", min=1)},),
+        dynamo=True,
     )
     print(f"ONNX FP32 export complete: {onnx_path}")
 

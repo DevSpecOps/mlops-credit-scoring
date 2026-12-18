@@ -23,13 +23,36 @@ spec:
         prometheus.io/port: "8000"
         prometheus.io/path: "/metrics"
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       volumes:
         - name: shared-models
           emptyDir: {}
+        - name: api-tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: api-home
+          emptyDir:
+            sizeLimit: 64Mi
       initContainers:
         - name: model-artifact-fetcher
           image: credit-api:v3
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           envFrom:
             - configMapRef:
                 name: scoring-api-config
@@ -79,10 +102,23 @@ spec:
           volumeMounts:
             - name: shared-models
               mountPath: /shared/models
+            - name: api-tmp
+              mountPath: /tmp
+            - name: api-home
+              mountPath: /home/app
       containers:
         - name: scoring-api
           image: credit-api:v3
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 8000
           envFrom:
@@ -97,6 +133,10 @@ spec:
           volumeMounts:
             - name: shared-models
               mountPath: /shared/models
+            - name: api-tmp
+              mountPath: /tmp
+            - name: api-home
+              mountPath: /home/app
           resources:
             requests:
               cpu: "100m"
@@ -133,15 +173,44 @@ spec:
       labels:
         app: credit-scoring-frontend
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: frontend-tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: frontend-home
+          emptyDir:
+            sizeLimit: 64Mi
       containers:
         - name: scoring-frontend
           image: credit-frontend:v1
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 8501
           env:
             - name: BACKEND_URL
               value: "http://credit-scoring-service:80"
+          volumeMounts:
+            - name: frontend-tmp
+              mountPath: /tmp
+            - name: frontend-home
+              mountPath: /home/app
           resources:
             requests:
               cpu: "100m"

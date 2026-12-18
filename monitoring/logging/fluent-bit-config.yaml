@@ -16,7 +16,7 @@ data:
         Tag               kube.*
         Path              /var/log/containers/credit-scoring-*.log
         Parser            docker
-        DB                /var/log/flb_kube.db
+        DB                /tmp/flb_kube.db
         Mem_Buf_Limit     10MB
         Skip_Long_Lines   On
 
@@ -68,9 +68,26 @@ spec:
         app: fluent-bit-logger
     spec:
       serviceAccountName: fluent-bit-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: fluent-bit
-          image: cr.yandex/yc/fluent-bit-plugin-yandex:v1.0.3-fluent-bit-2.1.4
+          image: cr.yandex/yc/fluent-bit-plugin-yandex:v2.1.1-fluent-bit-1.8.15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
           env:
             - name: YC_LOG_GROUP_ID
               valueFrom:
@@ -81,8 +98,12 @@ spec:
           volumeMounts:
             - name: varlog
               mountPath: /var/log
+              readOnly: true
             - name: config
               mountPath: /fluent-bit/etc/
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: varlog
           hostPath:
@@ -90,3 +111,7 @@ spec:
         - name: config
           configMap:
             name: fluent-bit-config
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi

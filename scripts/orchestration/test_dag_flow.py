@@ -1,4 +1,6 @@
 import json
+from unittest.mock import patch
+
 from scripts.data.generate_drift_scenario import generate_scenario
 from scripts.model_training.train_nn import train
 from scripts.model_training.onnx_conversion import export_and_validate
@@ -32,11 +34,12 @@ if __name__ == "__main__":
     manifest = build_release_manifest()
     assert manifest["model_version"] == new_ver
 
-    xcom_store = {"retrain_and_quantize_model": manifest}
+    xcom_store = {}
     ti = DummyTI(xcom_store)
 
     print("\n=== Step 3: Fetch from S3 URI, Verify SHA256 & Evaluate Candidate ===")
-    val_res = validate_and_compare_callable(ti=ti)
+    with patch("scripts.orchestration.dag_tasks._ensure_dvc_assets"):
+        val_res = validate_and_compare_callable()
     xcom_store["validate_candidate_model"] = val_res
 
     print("\n=== Step 4: Quality Gate & Atomic Champion Promotion ===")
