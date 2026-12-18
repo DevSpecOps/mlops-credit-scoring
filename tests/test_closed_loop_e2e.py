@@ -2,6 +2,7 @@ import os
 import hashlib
 from fastapi.testclient import TestClient
 import api.app as api_module
+import scripts.orchestration.dag_tasks as dag_tasks
 from scripts.data.generate_drift_scenario import generate_scenario
 from monitoring.evidently.drift_detection import run_drift_check
 from scripts.model_training.train_nn import train
@@ -35,6 +36,9 @@ def simulate_k8s_init_container(artifact_uri: str, expected_sha256: str, shared_
 
 
 def test_end_to_end_closed_loop_v1_to_v2_and_rollback(tmp_path, monkeypatch):
+    # This E2E test uses local artifacts and a temporary registry.
+    # DVC synchronization is tested separately as an Airflow runtime concern.
+    monkeypatch.setattr(dag_tasks, "_ensure_dvc_assets", lambda: None)
     reg_path = str(tmp_path / "registry.json")
     shared_models_dir = str(tmp_path / "shared_models")
 
