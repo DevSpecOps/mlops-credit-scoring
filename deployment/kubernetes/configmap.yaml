@@ -7,7 +7,7 @@ metadata:
 data:
   MODEL_VERSION: "v1.0.0"
   MODEL_URI: "local:///app/models"
-  MODEL_SHA256: ""
+  MODEL_SHA256: "69e39292815ef4caeb45e8dc895ec20ab13b034149f8f3c5b999542447a23176"
   MODEL_PATH: "/shared/models/model_quantized.onnx"
   CANDIDATE_MODEL_PATH: "/shared/models/model.onnx"
   SCALER_PATH: "/shared/models/scaler.pkl"

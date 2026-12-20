@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlops-evidence-exporter
+  namespace: monitoring
+  labels:
+    app: mlops-evidence-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlops-evidence-exporter
+  template:
+    metadata:
+      labels:
+        app: mlops-evidence-exporter
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: credit-api:v3
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/opt/evidence/server.py"]
+          ports:
+            - name: metrics
+              containerPort: 9108
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: metrics
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 10001
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: evidence
+              mountPath: /opt/evidence
+              readOnly: true
+      volumes:
+        - name: evidence
+          configMap:
+            name: mlops-evidence-exporter-data
+            items:
+              - key: server.py
+                path: server.py
+              - key: metrics.prom
+                path: metrics.prom
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlops-evidence-exporter
+  namespace: monitoring
+  labels:
+    app: mlops-evidence-exporter
+spec:
+  selector:
+    app: mlops-evidence-exporter
+  ports:
+    - name: metrics
+      port: 9108
+      targetPort: metrics
+      protocol: TCP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mlops-evidence-exporter
+  namespace: monitoring
+  labels:
+    release: mlops-monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - monitoring
+  selector:
+    matchLabels:
+      app: mlops-evidence-exporter
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 5s

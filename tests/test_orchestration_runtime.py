@@ -185,4 +185,6 @@ def test_airflow_requirements_match_airflow_3_4_and_kubernetes_1_35():
 def test_airflow_drift_module_is_packaged_under_monitoring():
     project_root = Path(__file__).resolve().parents[1]
     assert (project_root / "monitoring/airflow_drift.py").is_file()
-    assert not (project_root / "scripts/orchestration/airflow_drift.py").exists()
+    assert not (
+        project_root / "scripts/orchestration/airflow_drift.py"
+    ).exists()

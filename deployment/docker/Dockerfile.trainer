@@ -1,43 +1,79 @@
 # syntax=docker/dockerfile:1.7
 
-FROM python:3.11-slim AS builder
+# ============================================================
+# TRAINER BUILDER — Wolfi / Python 3.11
+# ============================================================
+
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS builder
+
+RUN apk add --no-cache \
+    python-3.11 \
+    glibc-2.44 \
+    py3.11-pip \
+    libstdc++ \
+    libgcc \
+    libgomp \
+    ca-certificates-bundle \
+    openssl \
+    libffi
+
+ENV PYTHONPATH=/opt/python
 
 WORKDIR /build
 
 COPY requirements-trainer.txt .
 
-RUN --mount=type=cache,target=/root/.cache/pip \
-    python -m pip install --upgrade pip && \
-    python -m pip install --user \
+# Install CPU-only PyTorch first, then project dependencies.
+# --upgrade ensures pinned project dependencies replace overlapping
+# packages brought in by the PyTorch installation.
+RUN python3.11 -m pip install --upgrade pip && \
+    python3.11 -m pip install \
+        --no-cache-dir \
+        --target=/opt/python \
         --index-url https://download.pytorch.org/whl/cpu \
         torch==2.10.0 && \
-    python -m pip install --user -r requirements-trainer.txt
+    python3.11 -m pip install \
+        --no-cache-dir \
+        --upgrade \
+        --target=/opt/python \
+        -r requirements-trainer.txt && \
+    PYTHONPATH=/opt/python python3.11 -m pip check && \
+    PYTHONPATH=/opt/python python3.11 -c "import torch, numpy, pandas, sklearn, onnx, onnxruntime, skl2onnx, dvc; assert torch.version.cuda is None; print('Builder imports: PASS'); print('PyTorch:', torch.__version__); print('NumPy:', numpy.__version__); print('DVC:', dvc.__version__)"
 
-FROM python:3.11-slim
+# ============================================================
+# TRAINER RUNTIME — minimal Wolfi image
+# ============================================================
+
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS runtime
+
+RUN apk add --no-cache \
+    python-3.11 \
+    glibc-2.44 \
+    git \
+    busybox \
+    libstdc++ \
+    libgcc \
+    libgomp \
+    ca-certificates-bundle \
+    openssl \
+    libffi && \
+    ln -sf /usr/bin/python3.11 /usr/bin/python
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app:/root/.local/lib/python3.11/site-packages \
+    PYTHONPATH=/opt/python:/app \
+    PATH=/opt/python/bin:/usr/bin:/bin \
     HOME=/home/app \
-    PATH=/root/.local/bin:$PATH
-
-RUN apt-get update && \
-    apt-get upgrade -y --no-install-recommends && \
-    apt-get install -y --no-install-recommends \
-        git \
-        ca-certificates && \
-    rm -rf /var/lib/apt/lists/* && \
-    groupadd --system app && \
-    useradd --system --uid 10001 --gid app --create-home --home-dir /home/app --shell /usr/sbin/nologin app
+    USER=app \
+    LOGNAME=app \
+    DVC_NO_ANALYTICS=true
 
 WORKDIR /app
 
-COPY --from=builder /root/.local /root/.local
+COPY --from=builder /opt/python /opt/python
 
-# Remove unused global build tooling from the runtime image.
-RUN python -m pip uninstall -y setuptools wheel
-
-RUN mkdir -p .dvc
+# Project metadata and runtime directories.
+RUN mkdir -p .dvc models data /home/app
 
 COPY .dvc/config ./.dvc/config
 COPY .dvcignore dvc.yaml ./
@@ -45,15 +81,18 @@ COPY requirements-trainer.txt ./
 COPY scripts/ ./scripts/
 COPY monitoring/ ./monitoring/
 
+# Initialize a minimal Git snapshot. Kubernetes injects runtime
+# credentials through Secrets; no credentials are baked into this image.
 RUN git init && \
     git config user.name "MLOps Trainer Image" && \
     git config user.email "trainer-image@localhost.invalid" && \
     git add .dvc .dvcignore dvc.yaml requirements-trainer.txt scripts monitoring && \
-    git commit -m "Initialize immutable trainer source snapshot"
+    git commit -m "Initialize immutable trainer source snapshot" && \
+    chown -R 10001:10001 /app /home/app
 
-RUN chown -R 10001:10001 /app /home/app && \
-    chmod 755 /root && chmod -R a+rX /root/.local
-
+# Preserve the shell/Git/DVC workflow used by KubernetesPodOperator.
 USER 10001:10001
 
+# KubernetesPodOperator invokes `sh -c` and uses `python`.
+# Keep both commands available in the runtime image.
 CMD ["sh", "-c", "set -eu; dvc repro --force; git add dvc.lock; if ! git diff --cached --quiet; then git -c user.name='MLOps Trainer' -c user.email=trainer-image@localhost.invalid commit -m 'Record DVC pipeline lock'; fi; dvc push; python scripts/orchestration/publish_dvc_state.py"]

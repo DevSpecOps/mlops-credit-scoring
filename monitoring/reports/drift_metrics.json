@@ -2,12 +2,23 @@
   "window_size": 400,
   "cooldown_active": false,
   "data_drift": {
-    "dataset_drift_detected": false,
-    "drifted_features_share": 0.45,
-    "threshold": 0.35
+    "dataset_drift_detected": true,
+    "drifted_features_share": 0.35,
+    "drifted_features": [
+      "feature_0",
+      "feature_1",
+      "feature_2",
+      "feature_3",
+      "feature_4",
+      "feature_16",
+      "feature_17"
+    ],
+    "threshold": 0.35,
+    "test": "two-sample Kolmogorov-Smirnov, p < 0.05"
   },
   "concept_drift": {
     "concept_drift_detected": false,
+    "target_distribution_shift": false,
     "evaluated_on_labels": true
   },
   "model_performance_decay": {
@@ -19,7 +30,8 @@
     "current_precision": 0.932,
     "current_recall": 0.7934,
     "current_brier_score": 0.0537,
-    "roc_auc_drop": 0.0057
+    "roc_auc_drop": 0.0057,
+    "target_distribution_shift": false
   },
   "retraining_required": true
 }

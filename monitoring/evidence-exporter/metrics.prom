@@ -1,0 +1,64 @@
+# HELP mlops_drift_drifted_features_share Share of features flagged by the verified drift run.
+# TYPE mlops_drift_drifted_features_share gauge
+mlops_drift_drifted_features_share 0.35
+# HELP mlops_drift_threshold Configured drift-share threshold for the verified run.
+# TYPE mlops_drift_threshold gauge
+mlops_drift_threshold 0.35
+# HELP mlops_drift_dataset_drift_detected Dataset drift decision: 1 means detected.
+# TYPE mlops_drift_dataset_drift_detected gauge
+mlops_drift_dataset_drift_detected 1
+# HELP mlops_drift_retraining_required Retraining trigger decision: 1 means required.
+# TYPE mlops_drift_retraining_required gauge
+mlops_drift_retraining_required 1
+# HELP mlops_drift_feature_drift_detected Per-feature KS drift flag from the verified run.
+# TYPE mlops_drift_feature_drift_detected gauge
+mlops_drift_feature_drift_detected{feature="feature_0"} 1
+mlops_drift_feature_drift_detected{feature="feature_1"} 1
+mlops_drift_feature_drift_detected{feature="feature_2"} 1
+mlops_drift_feature_drift_detected{feature="feature_3"} 1
+mlops_drift_feature_drift_detected{feature="feature_4"} 1
+mlops_drift_feature_drift_detected{feature="feature_5"} 0
+mlops_drift_feature_drift_detected{feature="feature_6"} 0
+mlops_drift_feature_drift_detected{feature="feature_7"} 0
+mlops_drift_feature_drift_detected{feature="feature_8"} 0
+mlops_drift_feature_drift_detected{feature="feature_9"} 0
+mlops_drift_feature_drift_detected{feature="feature_10"} 0
+mlops_drift_feature_drift_detected{feature="feature_11"} 0
+mlops_drift_feature_drift_detected{feature="feature_12"} 0
+mlops_drift_feature_drift_detected{feature="feature_13"} 0
+mlops_drift_feature_drift_detected{feature="feature_14"} 0
+mlops_drift_feature_drift_detected{feature="feature_15"} 0
+mlops_drift_feature_drift_detected{feature="feature_16"} 1
+mlops_drift_feature_drift_detected{feature="feature_17"} 1
+mlops_drift_feature_drift_detected{feature="feature_18"} 0
+mlops_drift_feature_drift_detected{feature="feature_19"} 0
+# HELP mlops_drift_roc_auc Model ROC-AUC values measured on the verified drift window.
+# TYPE mlops_drift_roc_auc gauge
+mlops_drift_roc_auc{series="baseline"} 0.985
+mlops_drift_roc_auc{series="current"} 0.9793
+# HELP mlops_drift_roc_auc_drop Absolute ROC-AUC drop in the verified drift window.
+# TYPE mlops_drift_roc_auc_drop gauge
+mlops_drift_roc_auc_drop 0.0057
+# HELP mlops_closed_loop_e2e_test_passed Stage 7 local closed-loop E2E JUnit result: 1 means passed.
+# TYPE mlops_closed_loop_e2e_test_passed gauge
+mlops_closed_loop_e2e_test_passed 1
+# HELP mlops_closed_loop_stage_completed Stages completed by the single passing local closed-loop E2E testcase.
+# TYPE mlops_closed_loop_stage_completed gauge
+mlops_closed_loop_stage_completed{stage="baseline_v1_training_export"} 1
+mlops_closed_loop_stage_completed{stage="drift_detection_trigger"} 1
+mlops_closed_loop_stage_completed{stage="candidate_v2_training"} 1
+mlops_closed_loop_stage_completed{stage="candidate_validation"} 1
+mlops_closed_loop_stage_completed{stage="candidate_promotion"} 1
+mlops_closed_loop_stage_completed{stage="rollback_to_v1"} 1
+# HELP mlops_closed_loop_model_quality Verified metrics from the successful isolated local E2E run.
+# TYPE mlops_closed_loop_model_quality gauge
+mlops_closed_loop_model_quality{version="v1.0.0-baseline",metric="roc_auc"} 0.9850
+mlops_closed_loop_model_quality{version="v2.0.0-retrained",metric="training_roc_auc"} 0.9851
+mlops_closed_loop_model_quality{version="v2.0.0-retrained",metric="validation_roc_auc"} 0.9847
+mlops_closed_loop_model_quality{version="v2.0.0-retrained",metric="f1"} 0.9451
+mlops_closed_loop_model_quality{version="v2.0.0-retrained",metric="precision"} 0.9655
+mlops_closed_loop_model_quality{version="v2.0.0-retrained",metric="recall"} 0.9256
+mlops_closed_loop_model_quality{version="v2.0.0-retrained",metric="brier"} 0.0317
+# HELP mlops_closed_loop_candidate_artifact_sha256_verified Candidate artifact SHA-256 integrity check completed in the E2E test.
+# TYPE mlops_closed_loop_candidate_artifact_sha256_verified gauge
+mlops_closed_loop_candidate_artifact_sha256_verified{sha256="6069793b01340288e25ca6c7b87d582e4fdef3771776e57216136ed1df39341e"} 1

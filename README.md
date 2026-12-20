@@ -2,8 +2,8 @@
 
 [![Live Demo](https://img.shields.io/badge/Hugging_Face-Live_Demo-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/spaces/DevSpecOps/mlops-credit-scoring)
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.1-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)](https://pytorch.org)
-[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-1.19-005CED?style=for-the-badge&logo=onnx&logoColor=white)](https://onnxruntime.ai)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.10.0%2Bcpu-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)](https://pytorch.org)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-1.32.0-005CED?style=for-the-badge&logo=onnx&logoColor=white)](https://onnxruntime.ai)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://tiangolo.com)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-1.35_HPA-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)](https://kubernetes.io)
 [![Terraform](https://img.shields.io/badge/Terraform-IaC-7B42BC?style=for-the-badge&logo=terraform&logoColor=white)](https://terraform.io)
@@ -14,7 +14,7 @@
 End-to-end production MLOps architecture for automated training, ONNX INT8 optimization, S3/DVC versioned artifact delivery, Kubernetes orchestration, observability, A/B testing, and closed-loop drift-triggered retraining of a credit scoring neural network.
 
 ## 2. Business Problem
-Financial institutions require low-latency (< 50 ms) credit default risk scoring with strict model governance:
+Financial institutions require low-latency credit default risk scoring (target latency below 50 ms; end-to-end latency not independently validated) with strict model governance:
 * Prevent degraded models from reaching production via automated quality & regression gates (ROC-AUC, F1, Recall).
 * Ensure zero-downtime releases and cryptographically verified (SHA256) model rollouts and rollbacks.
 * Detect covariate shift, concept drift, and model performance decay early to trigger automated retraining.
@@ -24,14 +24,14 @@ Financial institutions require low-latency (< 50 ms) credit default risk scoring
 ```mermaid
 flowchart LR
     subgraph CI_CD [CI/CD & Security Gate]
-        GA[GitHub Actions<br/>Flake8 + 19 Pytest + Promtool] --> TRIVY[Trivy Gate<br/>0 HIGH/CRITICAL CVEs]
+        GA[GitHub Actions<br/>Flake8 + 29 Pytest + Promtool] --> TRIVY[Blocking Trivy Gate<br/>Config + Image HIGH/CRITICAL Scans]
         TRIVY --> GHCR[GHCR Registry<br/>API + Frontend + Trainer SHA]
     end
     subgraph ART [S3 / DVC Versioned Delivery]
         AF[Apache Airflow DAG<br/>Train + Package Release] -->|Upload ONNX + manifest.json| S3[Object Storage S3<br/>releases/v-id/]
         S3 -->|Fetch + Verify SHA256| INIT[K8s InitContainer<br/>model-artifact-fetcher]
     end
-    subgraph K8S [Kubernetes 1.35 Cluster]
+    subgraph K8S [Kubernetes Runtime]
         GHCR --> FE[Frontend UI<br/>Streamlit]
         GHCR --> API[FastAPI + ONNX RT<br/>A/B Champion/Candidate + HPA]
         INIT --> API
@@ -40,8 +40,8 @@ flowchart LR
     subgraph OBS [Observability & Drift Detection]
         API -->|/metrics| PROM[Prometheus & Grafana<br/>6-Section Dashboard]
         API -->|Logs| LOKI[Fluent Bit -> Loki & YC Logging]
-        API -->|Windows| EVID[Evidently AI<br/>Data/Concept Drift & Decay]
-        EVID -->|Trigger + Cooldown| AF
+        AF -->|Reference/current CSV + labels| DRIFT[KS / Chi-square statistical checks<br/>and labeled-window model evaluation]
+        DRIFT -->|Retraining decision + cooldown| AF
     end
 ```
 
@@ -51,86 +51,238 @@ flowchart LR
 * frontend/app.py - Standalone Streamlit UI communicating with Backend REST API
 * deployment/ - Multi-stage Dockerfiles (API, Frontend, Trainer) & Kubernetes manifests (+InitContainer, HPA, NetworkPolicy)
 * infrastructure/ - Modular Terraform (network, kubernetes v1.35, storage KMS, monitoring) for staging & production
-* monitoring/ - Prometheus scrape configs, 6 alerts, K8s RBAC, 6-section Grafana dashboard, Fluent Bit & Evidently AI
+* monitoring/ - Prometheus scrape configs and alert rules, K8s RBAC, Grafana operational dashboard, reproducible evidence exporter, Fluent Bit, and statistical drift runtime
 * scripts/ - Dataset & drift scenario generators, PyTorch/ONNX training, CPU/CUDA benchmark, S3 packager, registry & Airflow DAG
-* tests/ - 19 automated Pytest tests (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E)
+* tests/ - 29 automated Pytest tests (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E, Orchestration Runtime)
 ## 5. Model Development & Optimization
 ### 5.1 Dataset
 Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 features) generated via scripts/data/generate_dataset.py and tracked via dvc.yaml.
 ### 5.2 PyTorch Architecture & Hold-Out Metrics (models/metrics.json)
 3-layer MLP (20 -> 64 -> 32 -> 1, ReLU, Dropout 0.2, Sigmoid) trained with Adam and BCELoss (seed=42):
 * ROC-AUC: 0.9838 | F1-Score: 0.9264 | Precision: 0.9727 | Recall: 0.8843 | Brier Score: 0.0355
+* The metrics above are the training-evaluation values recorded in `models/metrics.json`. The FP32/INT8 comparison below is recomputed by `benchmark.py` from the current `data/processed/validation.csv` and recorded separately in `models/benchmark_report.json`.
 ### 5.3 ONNX Conversion & 5.4 INT8 Quantization
 * FP32 ONNX export validated against PyTorch (max_diff = 1.19e-07).
-* Dynamic INT8 quantization validated on hold-out set: FP32 ROC-AUC 0.9838 vs INT8 ROC-AUC 0.9836 (mean_abs_diff = 0.0019), reducing size by 46% (14.39 KB -> 7.71 KB).
+* Dynamic INT8 quantization evaluated on data/processed/validation.csv during the 2026-12-19 CPU benchmark: FP32 ROC-AUC 0.9850 vs INT8 ROC-AUC 0.9848 (mean_abs_diff = 0.0015). Artifact size: 14.39 KB -> 7.90 KB (-45.1%). INT8 CPU median latency was higher for batch 1 (0.0150 ms vs 0.0097 ms FP32) and lower for batch 64 (0.0185 ms vs 0.0188 ms FP32). These single-run microbenchmark results do not establish a consistent CPU latency benefit.
 ### 5.5 Benchmark Results (models/benchmark_report.json)
-Measured with 30 warmup iterations, 200 timed runs, fixed seed=42 on data/processed/validation.csv:
+Re-benchmarked on 2026-12-19 in the CPU-only Docker Test Runner (Python 3.11.18, PyTorch 2.10.0+cpu, ONNX Runtime 1.32.0), with 30 warmup iterations and 200 timed runs per batch size, seed=42, using data/processed/validation.csv:
 
 | Runtime / Execution Mode | Batch 1 Median | Batch 64 Median | Artifact Size | Concurrency (8 Threads, Batch 32) |
 | :--- | :---: | :---: | :---: | :---: |
-| PyTorch CPU (FP32) | 0.051 ms | 0.0654 ms | - | - |
-| PyTorch CUDA (GPU) | skipped (no CUDA GPU) | skipped | - | - |
-| ONNX Runtime CPU (FP32) | 0.012 ms | 0.0156 ms | 14.39 KB | - |
-| ONNX Runtime CPU (INT8) | 0.013 ms | 0.0166 ms | 7.71 KB (-46%) | 401,398 samples/sec |
+| PyTorch CPU (FP32) | 0.0458 ms | 0.0669 ms | - | - |
+| PyTorch CUDA (GPU) | skipped (CPU-only environment) | skipped | - | - |
+| ONNX Runtime CPU (FP32) | 0.0097 ms | 0.0188 ms | 14.39 KB | - |
+| ONNX Runtime CPU (INT8) | 0.0150 ms | 0.0185 ms | 7.90 KB (-45.1%) | 252963.6 samples/sec* |
+
+* The 8-thread throughput is an in-process ONNX Runtime microbenchmark (200 requests x batch size 32). It is not end-to-end FastAPI/API throughput or a production capacity measurement. CUDA inference was not measured because this benchmark environment had no CUDA GPU.
 
 ## 6. Cloud Infrastructure (Terraform)
 * Yandex Cloud Managed Kubernetes v1.35 (REGULAR channel), autoscaling CPU & GPU node pools.
 * Dedicated S3 state bucket (credit-scoring-tfstate-remote), KMS-encrypted private ML bucket, least-privilege IAM roles, and K8s NetworkPolicy.
 
 ## 7. Containerization & Kubernetes
-* Independent multi-stage Docker images for Frontend UI, Backend API, and DVC-enabled Trainer.
+* Independent, multi-stage, digest-pinned Wolfi-based production images for Frontend UI, Backend API, and DVC-enabled Trainer. All three run as non-root UID/GID 10001.
 * Kubernetes InitContainer (model-artifact-fetcher) downloads release artifacts from MODEL_URI, verifies MODEL_SHA256, and mounts them into emptyDir before FastAPI starts.
 * RollingUpdate (maxSurge: 1, maxUnavailable: 0), /health probes, and CPU-based HPA (2 to 10 replicas).
+* Local Kubernetes integration validation ran on Docker Desktop Kubernetes v1.36.1 in an isolated namespace: API 2 replicas, Frontend 1 replica, and Metrics Server v0.9.1.
+* HPA load test: a temporary generator with 12 workers, a 250m CPU limit, and a 128Mi memory limit sent 13,092 successful prediction requests with zero HTTP or client errors. Sampled API CPU utilization reached 234%; HPA desired replicas increased from 2 to 7. All 7 replicas became Ready during post-load convergence. After traffic stopped, HPA autonomously returned to 2/2 Ready replicas, confirmed by three consecutive stable observations.
 
 ## 8. CI/CD & Security
-* Build-once pipeline pushes immutable SHA images (API, Frontend, Trainer) to GHCR after blocking Trivy scans (0 HIGH/CRITICAL CVEs).
+* Build-once pipeline publishes SHA-tagged API, Frontend, and Trainer images to GHCR. Trivy Config and image vulnerability scans are blocking gates for HIGH/CRITICAL findings.
+* The latest completed local scans of all three production images reported 0 HIGH/CRITICAL findings; this is a local scan result, not a claim about a newer GitHub Actions run.
 * Ephemeral Kind staging and production-like clusters verify rollout, smoke tests, and exact container imageID restoration on rollback.
 
 ## 9. Observability
 * Prometheus scrapes /metrics (A/B counters, latency, credit_scoring_validation_roc_auc), node-exporter, and kube-state-metrics (validated with promtool).
-* Unified 6-section Grafana dashboard (API Health, Infrastructure, Model Monitoring, Drift & Decay, Kubernetes, Alerts).
+* Grafana dashboard with live operational panels for API latency/throughput, A/B model traffic, infrastructure, model quality, Kubernetes and alerts, plus explicitly labeled Stage 6/7 evidence snapshots. Snapshot panels do not rerun the underlying experiments when Grafana refreshes.
 * Fluent Bit DaemonSet with K8s RBAC and PII scrubbing forwards logs to Loki and Yandex Cloud Logging.
 
-## 10. Drift Detection (monitoring/evidently/drift_detection.py)
-* Three independent contours: Data Drift (threshold = 0.35, inject_drift=False), Concept Drift, and Model Performance Decay (evaluated only when >= 50 labels exist).
-* Protected by min_window_size = 100 and a 24-hour post-promotion cooldown.
+
+### Reproducible live observability run
+
+The evidence exporter and Grafana dashboard can be recreated from the repository manifests:
+
+```powershell
+kubectl apply -k monitoring/evidence-exporter
+kubectl apply -k monitoring/grafana
+```
+
+After the local `default` namespace API deployment and Prometheus/Grafana stack are Ready, run:
+
+```powershell
+.\scripts\validation\run-live-observability.ps1
+```
+
+The live runner discovers the actual prediction endpoint from the deployed API OpenAPI document, inspects the API `/metrics` exposition, sends 120 synthetic HTTP prediction requests through `credit-scoring-service`, verifies live Prometheus inference-rate/latency/A-B series and loaded alert rules, updates the tracked dashboard JSON, and opens Grafana. It refuses to present the run as successful if requests fail, the live histogram or namespace series cannot be found, or fewer than two model series are observed. The traffic is synthetic local validation, not customer or paid-cloud production traffic.
+
+The Stage 6 and Stage 7 panels are evidence snapshots from the latest verified drift report and isolated local E2E JUnit result. They are deliberately labeled as snapshots: a Grafana refresh does not rerun drift detection, retraining, promotion, or rollback.
+
+## 10. Drift Detection
+
+The runtime implementation is `monitoring/airflow_drift.py`; `monitoring/evidently/drift_detection.py` is a compatibility wrapper that re-exports the runtime functions.
+
+* Covariate drift: per-feature two-sample Kolmogorov-Smirnov tests (`p < 0.05`) across the 20 model features; the drifted-feature share is compared with the configured 0.35 threshold.
+* Labeled-window evaluation requires at least 50 labeled rows and evaluates target-distribution shift plus Champion ROC-AUC, F1, precision, recall and Brier score. Binary/categorical targets use chi-square testing; continuous targets use KS testing.
+* The drift check requires at least 100 rows. Retraining is requested when the drift-share threshold is met, target/concept shift is detected, or the ROC-AUC drop exceeds 0.05. The caller controls `cooldown_hours`; the direct function default is 0 hours.
 
 ## 11. Automated Retraining (scripts/orchestration/retraining_dag.py)
-1. detect_data_drift - checks Data Drift, Concept Drift, and Performance Decay via Evidently AI.
+1. detect_data_drift - checks covariate drift, labeled target shift, and Champion performance decay using the SciPy-based runtime in monitoring/airflow_drift.py.
 2. retrain_and_quantize_model - runs SHA-pinned Trainer Pod, pulls/commits DVC, and uploads versioned release to S3 via package_release.py.
 3. validate_candidate_model - fetches manifest & ONNX from S3 URI, verifies SHA256, and evaluates hold-out metrics.
 4. promote_and_register_model - enforces should_promote gates and atomically updates models/registry.json.
 5. deploy_updated_api - updates MODEL_VERSION, MODEL_URI, and MODEL_SHA256 on Deployment and restarts pods.
 6. verify_production_endpoint - queries http://credit-scoring-service.production.svc.cluster.local/health and asserts active model_version and model_sha256 match.
 ## 12. Reproducibility Guide
-```bash
-# 1. Run full local Pre-Commit Gate (flake8 + 19 Pytest tests + Closed-Loop DAG dry-run)
-docker run --rm -e PYTHONPATH=/app -v "${PWD}:/app" credit-trainer:local sh -c "pip install -q flake8 pytest httpx prometheus-client fastapi && flake8 api/ scripts/ tests/ monitoring/ --max-line-length=120 --ignore=E501,W503 && pytest tests/ -v && python scripts/orchestration/test_dag_flow.py"
 
-# 2. Validate Prometheus & Alerting rules with promtool
-docker run --rm --entrypoint promtool -v "${PWD}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check config /etc/prometheus/prometheus.yml
-docker run --rm --entrypoint promtool -v "${PWD}/monitoring/prometheus:/etc/prometheus" prom/prometheus:latest check rules /etc/prometheus/alerts.yml
+### One-command local reproducibility (Windows PowerShell)
 
-# 3. Validate Terraform IaC (Staging & Production)
-docker run --rm --entrypoint sh -v "${PWD}/infrastructure:/infra" -w /infra hashicorp/terraform:1.7.5 -c "terraform fmt -check -recursive && cd environments/production && terraform init -backend=false && terraform validate"
+Prerequisite: Docker Desktop with Linux containers enabled.
+
+From the repository root, run:
+
+```powershell
+.\scripts\validation\run-all.ps1
 ```
 
+The runner builds or reuses the project test image, creates a disposable
+network-isolated Docker workspace, checks dependencies, runs Flake8,
+validates YAML and model integrity, executes a reproducible drift scenario,
+and runs the complete Pytest suite, including the Closed-Loop E2E test.
+
+S3 operations use the local mirror. No external S3 credentials, paid cloud
+resources, or live Kubernetes deployment are required for this validation.
+
+JUnit XML, individual gate logs, Drift HTML/JSON and a machine-readable
+summary are stored under `artifacts/test-results/<execution-id>/`.
+Generated test results are excluded from Git.
+
+This local validation complements, but does not replace, the separate
+GitHub Actions security, Terraform and Kubernetes deployment gates.
+
+```bash
+# 1. Build the reproducible Docker Test Runner and run Python quality checks.
+docker build --file deployment/docker/Dockerfile.test --tag credit-scoring-test:local .
+
+# Verify Python dependency consistency.
+docker run --rm credit-scoring-test:local python -m pip check
+
+# Run Flake8.
+docker run --rm credit-scoring-test:local flake8 api/ scripts/ tests/ monitoring/ --max-line-length=120 --ignore=E501,W503
+
+# Run the complete Pytest suite.
+docker run --rm credit-scoring-test:local python -m pytest tests/ -v
+
+# Latest verified run (2026-12-19): 29 passed, 3 warnings.
+
+# 2. Validate Prometheus & Alerting rules with promtool
+docker run --rm --entrypoint promtool -v "${PWD}/monitoring/prometheus:/etc/prometheus" prom/prometheus:v3.16.0 check config /etc/prometheus/prometheus.yml
+docker run --rm --entrypoint promtool -v "${PWD}/monitoring/prometheus:/etc/prometheus" prom/prometheus:v3.16.0 check rules /etc/prometheus/alerts.yml
+
+# 3. Validate Terraform IaC (Staging & Production)
+# Reproducible Terraform CLI: pinned Docker version 1.7.5.
+# Also validated locally with Terraform v1.17.3.
+docker run --rm --entrypoint sh \
+  -v "${PWD}/infrastructure:/infra" \
+  -w /infra \
+  hashicorp/terraform:1.7.5 -c '
+    set -eu
+    terraform fmt -check -recursive
+    terraform -chdir=environments/staging init -backend=false -input=false -lockfile=readonly
+    terraform -chdir=environments/staging validate
+    terraform -chdir=environments/production init -backend=false -input=false -lockfile=readonly
+    terraform -chdir=environments/production validate
+  '
+```
+
+### Final local release/security gate (Windows PowerShell)
+
+Prerequisites: Git, Docker Desktop using Linux containers, PowerShell 7+, and `kubectl` configured for the local `docker-desktop` context. The API and Frontend production images must already be built and deployed locally as `credit-api:v3` and `credit-frontend:v1`; the gate builds the Trainer image from its tracked Dockerfile.
+
+No host installation of Trivy, Prometheus `promtool`, or Terraform is required. The gate uses pinned Docker tools:
+
+- `aquasec/trivy:0.77.0` for blocking HIGH/CRITICAL configuration and image scans. The Trivy container mounts the repository read-only and mounts the Docker Engine socket only for scanning local images. Trivy is deliberately not included in the API, Frontend, or Trainer runtime images.
+- `prom/prometheus:v3.16.0` for `promtool` validation of standalone Prometheus config/rules and the Kubernetes `PrometheusRule` groups.
+- `hashicorp/terraform:1.7.5` for formatting and staging/production validation without `terraform apply`.
+
+Run from the repository root:
+
+```powershell
+.\scripts\validation\run-release-gate.ps1
+```
+
+The gate runs the isolated Python reproducibility suite, security scans, Terraform validation, Prometheus checks, and local Kubernetes checks. Reports are written to `artifacts/test-results/release-gate/`. It does not commit or push changes and does not provision cloud infrastructure.
+
+GitHub Actions independently runs the blocking Trivy Config and API/Frontend/Trainer image scans using `aquasecurity/trivy-action`, then proceeds to ephemeral Kind staging and production-like deployment checks. The GitHub Actions result is the CI verification the reviewer can inspect after the project is pushed.
 ## 13. Verification & Execution Proofs
 ### 1. Model Conversion, Validation & Quantization Benchmarks
 ![Stage 1 Benchmarks](docs/screenshots/stage1-benchmarks.png)
 ### 2. Terraform IaC Validation (Kubernetes 1.35)
-![Stage 2 Terraform](docs/screenshots/stage2-terraform.png)
+![Stage 2 Terraform — evidence 1](docs/screenshots/stage2-terraform_1.png)
+![Stage 2 Terraform — evidence 2](docs/screenshots/stage2-terraform_2.png)
 ### 3. Kubernetes Deployment, Inference & Prometheus Metrics
-![Stage 3 & 5 K8s Metrics](docs/screenshots/stage3-k8s-metrics.png)
-### 4. Evidently AI Data Drift Report
-![Stage 6 Drift Report](docs/screenshots/stage6-drift.png)
+The following screenshots document the isolated local Kubernetes integration validation in `mlops-local-gate-20261219`. They are integration-test evidence; the final local release was subsequently rolled out in `default` and is documented separately under Stage 4.
 
-### 5. Closed-Loop Retraining, S3 Verification & 19 E2E Tests
-![Stage 7 Closed-Loop](docs/screenshots/stage7-closed-loop.png)
+![Stage 3 — Kubernetes workloads](docs/screenshots/stage3-1-k8s-workloads.png)
+![Stage 3 — Service and HPA](docs/screenshots/stage3-2-service-hpa.png)
+![Stage 3 — Model inference](docs/screenshots/stage3-3-model-inference.png)
+![Stage 3 — Prometheus validation](docs/screenshots/stage3-4-prometheus-validation.png)
 
+### Stage 4. Live Observability on the Final Local Release (2026-12-20)
+
+The final application release was rolled out and verified in the existing `default` namespace on Docker Desktop Kubernetes v1.36.1. No paid cloud infrastructure was created or used.
+
+- **Application deployment:** two API replicas and one Frontend replica are Ready. The API Service has two Ready EndpointSlice addresses.
+- **Model integrity:** both API replicas independently verified the Champion ONNX INT8 artifact with SHA256 `69e39292815ef4caeb45e8dc895ec20ab13b034149f8f3c5b999542447a23176`. Both Champion and Candidate models report as loaded.
+- **Runtime security:** API and Frontend containers run as non-root UID/GID 10001 with read-only root filesystems and restricted privilege escalation.
+- **Inference verification:** 120 POST requests were sent through the Kubernetes API Service. All 120 returned HTTP 200. The responses identified 96 Champion and 24 Candidate predictions, consistent with the configured 80/20 A/B split. All responses in this synthetic test returned `APPROVE`.
+- **Prometheus:** both current API replicas were discovered and reported `up=1`. Prediction and inference-latency series were collected from both replicas for both model variants. The validation ROC-AUC metric reported by each replica was 0.985.
+- **Grafana:** version 13.3.2, database health `ok`, and the Prometheus datasource configured as the default datasource. The dashboard contains six core operational panels, one additional live inference-throughput panel, and seven clearly labeled Stage 6/7 evidence-snapshot panels.
+- **Alerting:** all eight `credit_scoring_alerts` rules were loaded and had health `ok`. They were `inactive` during verification because no alert condition was firing.
+
+**Test-data limitation:** the 120 inference requests used a synthetic feature vector built from the deployed `StandardScaler.mean_`, not real customer applications or a held-out evaluation dataset. The 96/24 distribution demonstrates routing and metric collection; it is not evidence of model accuracy, fairness, business effectiveness, or production capacity. The all-`APPROVE` result must be interpreted within this synthetic test only.
+
+### Stage 6 — Drift Detection Evidence
+
+The verified local drift run evaluated a 400-row labeled synthetic window. Seven of 20 features were flagged by two-sample KS testing (`p < 0.05`), giving a drift share of 0.35 against the configured 0.35 threshold. Champion ROC-AUC changed from 0.9850 to 0.9793 on this window, and the report set `retraining_required=true`. These are results from the recorded run in `monitoring/reports/drift_metrics.json`, not continuously recomputed live telemetry.
+
+### Stage 7 — Closed-Loop Retraining, S3 Verification & Automated Test Coverage
+The test `test_end_to_end_closed_loop_v1_to_v2_and_rollback` passed in the 29-test local suite. It verifies the local v1 baseline, drift trigger, v2 candidate training/validation, release promotion, SHA-256-checked local artifact fetch, API health version checks, and rollback to v1. This is an isolated local E2E test; it is not a live Airflow DAG execution or a Kubernetes rollout.
+
+The integrated Grafana capture combines current API telemetry with the Stage 6 and Stage 7 evidence snapshots:
+
+![Stage 6 + Stage 7 — integrated Grafana evidence](docs/screenshots/stage6-stage7-grafana.png)
+
+### 8. Local Kubernetes HPA Autoscaling (2026-12-20)
+
+The following results were collected from a bounded load test in the isolated local Kubernetes namespace:
+
+| Measurement | Observed result |
+| :--- | :--- |
+| Initial API replicas | 2 |
+| Load generator concurrency | 12 workers |
+| Load generator resource limit | 250m CPU / 128Mi memory |
+| Successful prediction requests | 13,092 |
+| HTTP errors / other client errors | 0 / 0 |
+| Maximum sampled HPA CPU utilization | 234% of requested CPU |
+| Maximum HPA desired replicas | 7 |
+| Ready replicas during post-load convergence | 7/7 |
+| Final state after automatic scale-in | 2/2 Ready |
+| Final ready API Service endpoints | 2 |
+
+The HPA test demonstrated autonomous scale-out and scale-in. While load was active, sampled HPA CPU utilization reached 234% and the desired replica count increased to 7. The Deployment completed convergence to 7 Ready replicas after the generator stopped. With traffic removed, the HPA returned to its minimum of 2 replicas; three consecutive observations 15 seconds apart confirmed the stable final state.
+
+This was a local single-node integration/load test, not a production capacity benchmark.
 ## 14. Limitations & Honest Scope Notes
+
+### Airflow deployment and data-source scope
+
+Airflow is an external orchestration control plane. Its scheduler and workers are not provisioned by the Terraform configuration in this repository. Kubernetes infrastructure and supporting resources are provisioned separately.
+
+The scheduled retraining workflow operates on the data and DVC state made available to it. A production upstream data-ingestion service that continuously supplies fresh observations is outside the scope of this project. The demonstration workflow uses a seeded dataset; scheduled execution alone must not be interpreted as proof of continuous production data ingestion.
+
 * Synthetic Data: Due to banking privacy regulations, models and drift scenarios use reproducible synthetic datasets (seed=42).
-* Ephemeral CI Kubernetes vs Managed Cloud: CI/CD tests full rollouts, smoke tests, and container imageID rollbacks inside ephemeral Kind clusters, whereas Yandex Cloud Managed Kubernetes is validated statically via terraform fmt/validate to avoid ongoing cloud billing.
+* Ephemeral CI Kubernetes vs Managed Cloud: CI/CD tests full rollouts, smoke tests, and container imageID rollbacks inside ephemeral Kind clusters, whereas Yandex Cloud Managed Kubernetes v1.35 is validated statically via terraform fmt/validate to avoid ongoing cloud billing. The separate local integration test ran on Docker Desktop Kubernetes v1.36.1.
+* Local Metrics Server used --kubelet-insecure-tls solely for the isolated Docker Desktop test cluster. This TLS verification bypass is not a production configuration.
 * Local S3 Object Store Mirror & Airflow Execution Mode: When running offline/in CI without cloud S3 keys, package_release.py and dag_tasks.py use a local S3-compatible mirror (s3_local_mirror/) with identical URI structure and SHA256 verification.
 
 ## 15. Conclusion

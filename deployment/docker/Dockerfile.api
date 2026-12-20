@@ -1,37 +1,72 @@
-FROM python:3.11-slim AS builder
+# ============================================================
+# API — Multi-stage Wolfi production build
+# Python 3.11.18 / ONNX Runtime 1.32.0
+# ============================================================
+
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS builder
+
+RUN apk add --no-cache \
+    python-3.11 \
+    glibc-2.44 \
+    py3.11-pip \
+    libstdc++ \
+    libgcc \
+    libgomp \
+    ca-certificates-bundle
+
+ENV PYTHONPATH=/opt/python
 
 WORKDIR /build
+
 COPY requirements-api.txt .
 
-RUN pip install --upgrade pip "wheel>=0.46.2" "setuptools>=78.1.1" && \
-    pip install --user --no-cache-dir -r requirements-api.txt
+RUN python3.11 -m pip install \
+    --no-cache-dir \
+    --target=/opt/python \
+    -r requirements-api.txt && \
+    python3.11 -m pip check && \
+    python3.11 -c "import onnxruntime, numpy, sklearn, fastapi; print('Builder dependencies: PASS')"
 
-FROM python:3.11-slim
+# ============================================================
+# Minimal runtime
+# ============================================================
+
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS runtime
+
+RUN apk add --no-cache \
+    python-3.11 \
+    glibc-2.44 \
+    libstdc++ \
+    libgcc \
+    libgomp \
+    ca-certificates-bundle
+
+RUN ln -sf /usr/bin/python3.11 /usr/bin/python
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HOME=/home/app \
-    PYTHONPATH=/root/.local/lib/python3.11/site-packages \
-    PATH=/root/.local/bin:$PATH
+    PYTHONPATH=/opt/python:/app \
+    PATH=/usr/bin:/bin
+
 WORKDIR /app
 
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && \
-    rm -rf /var/lib/apt/lists/* && \
-    pip uninstall -y pip setuptools wheel && \
-    groupadd --system app && \
-    useradd --system --uid 10001 --gid app --create-home --home-dir /home/app --shell /usr/sbin/nologin app
-
-COPY --from=builder /root/.local /root/.local
-RUN chmod 755 /root && chmod -R a+rX /root/.local
+COPY --from=builder /opt/python /opt/python
 
 COPY .dvc/ ./.dvc/
 COPY .dvcignore dvc.yaml ./
 COPY api/ ./api/
 COPY models/ ./models/
 
+RUN mkdir -p /home/app && \
+    chown 10001:10001 /home/app && \
+    python3.11 -c "import onnxruntime, numpy, sklearn; from api.app import app; print('Runtime imports: PASS')"
+
 USER 10001:10001
 
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+    CMD python3.11 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)" || exit 1
+
+CMD ["python3.11", "-m", "uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]

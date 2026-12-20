@@ -6,87 +6,902 @@
   "panels": [
     {
       "id": 1,
-      "title": "1. API Health — Request Rate & Inference Latency (p50 / p95)",
+      "title": "1. API Health | Live inference latency (p50 / p95)",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
-          "legendFormat": "p95 Latency ({{model_variant}})"
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(credit_scoring_inference_latency_seconds_bucket{namespace=\"default\"}[15m])))",
+          "legendFormat": "p50 latency",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
         },
         {
-          "expr": "histogram_quantile(0.50, sum(rate(credit_scoring_inference_latency_seconds_bucket[5m])) by (le, model_variant))",
-          "legendFormat": "p50 Latency ({{model_variant}})"
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(credit_scoring_inference_latency_seconds_bucket{namespace=\"default\"}[15m])))",
+          "legendFormat": "p95 latency",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
         }
-      ]
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "description": "Live histogram quantiles from actual prediction requests through credit-scoring-service in namespace default.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 2,
-      "title": "2. Infrastructure — Node Memory Available & Container CPU Usage",
+      "title": "4. Infrastructure | Node memory and API container CPU",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(container_cpu_usage_seconds_total{container=\"scoring-api\"}[5m])) by (pod)",
-          "legendFormat": "CPU ({{pod}})"
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"default\",container=\"scoring-api\"}[5m])) by (pod)",
+          "legendFormat": "API CPU ({{pod}})",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
         },
         {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
           "expr": "node_memory_MemAvailable_bytes / 1024 / 1024 / 1024",
-          "legendFormat": "Node Available RAM (GB)"
+          "legendFormat": "Node available memory (GiB)",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
         }
-      ]
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 8,
+        "h": 4
+      },
+      "description": "Live node-exporter available memory and cAdvisor CPU usage scoped to the final API namespace.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 3,
-      "title": "3. Model Monitoring — A/B Variants & Decision Split",
+      "title": "3. Model Monitoring | Live Champion / Candidate split",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "sum(rate(credit_scoring_predictions_total[1m])) by (decision, model_variant, model_version)",
-          "legendFormat": "{{decision}} | {{model_variant}} ({{model_version}})"
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (model_variant) (rate(credit_scoring_inference_latency_seconds_count{namespace=\"default\"}[15m]))",
+          "legendFormat": "{{model_variant}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
         }
-      ]
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "description": "Live inference rate split by the observed model_variant label from the API histogram.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 4,
-      "title": "4. Drift & Decay — Validation ROC-AUC & Default Probability Distribution",
+      "title": "5. Drift and Decay | ROC-AUC evidence and live default probability",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "credit_scoring_validation_roc_auc",
-          "legendFormat": "Validation ROC-AUC ({{model_version}})"
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_roc_auc",
+          "legendFormat": "{{series}} ROC-AUC",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
         },
         {
-          "expr": "histogram_quantile(0.50, sum(rate(credit_scoring_default_probability_bucket[5m])) by (le))",
-          "legendFormat": "Median Predicted Default Probability"
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(credit_scoring_default_probability_bucket{namespace=\"default\"}[15m])))",
+          "legendFormat": "Median default probability",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
         }
-      ]
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 8,
+        "h": 4
+      },
+      "description": "Baseline/current ROC-AUC are Stage 6 verified evidence gauges; predicted default probability is a live histogram from inference traffic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 5,
-      "title": "5. Kubernetes — HPA Active Replicas & Pod Restarts",
+      "title": "6. Kubernetes | HPA replicas and API pod restarts",
       "type": "timeseries",
       "targets": [
         {
-          "expr": "kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=\"credit-scoring-hpa\"}",
-          "legendFormat": "HPA Current Replicas"
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "kube_horizontalpodautoscaler_status_current_replicas{namespace=\"default\",horizontalpodautoscaler=\"credit-scoring-hpa\"}",
+          "legendFormat": "HPA current replicas",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
         },
         {
-          "expr": "sum(kube_pod_container_status_restarts_total{container=\"scoring-api\"})",
-          "legendFormat": "Total Container Restarts"
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(kube_pod_container_status_restarts_total{namespace=\"default\",container=\"scoring-api\"})",
+          "legendFormat": "API container restarts",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 8,
+        "h": 4
+      },
+      "description": "Live kube-state-metrics series for the final credit-scoring API deployment.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 6,
+      "title": "7. Alerts | Firing / pending instances (zero = healthy)",
+      "type": "stat",
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 4
+      },
+      "description": "Prometheus currently loads 8 alert rules. Firing and pending counts are queried from ALERTS; zero is the expected healthy state.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "Firing",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(ALERTS{alertstate=\"pending\"}) or vector(0)",
+          "legendFormat": "Pending",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
         }
       ]
     },
     {
-      "id": 6,
-      "title": "6. Alerts — Active Firing Alerts",
-      "type": "alertlist",
       "options": {
-        "showInstances": true,
-        "stateFilter": {
-          "firing": true,
-          "pending": true
+        "colorMode": "background",
+        "reduceOptions": {
+          "fields": "",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_drifted_features_share",
+          "legendFormat": "Drifted feature share",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_threshold",
+          "legendFormat": "Configured threshold",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "description": "Evidence snapshot from the latest verified local run. Grafana refresh does not rerun drift detection or the closed-loop E2E test.",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 8
+      },
+      "id": 701,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "title": "STAGE 6 SNAPSHOT | Drift share vs threshold",
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1E-06
+              }
+            ],
+            "mode": "absolute"
+          },
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1.0,
+          "min": 0.0
+        }
+      },
+      "type": "stat"
+    },
+    {
+      "options": {
+        "text": {},
+        "reduceOptions": {
+          "fields": "",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "displayMode": "basic",
+        "minVizHeight": 10,
+        "orientation": "vertical",
+        "showUnfilled": true,
+        "minVizWidth": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_feature_drift_detected",
+          "legendFormat": "{{feature}}",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "description": "Evidence snapshot from the latest verified local run. Grafana refresh does not rerun drift detection or the closed-loop E2E test.",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      },
+      "id": 702,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "title": "STAGE 6 SNAPSHOT | Drift map across 20 features",
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "max": 1.0,
+          "thresholds": {
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ],
+            "mode": "absolute"
+          },
+          "min": 0.0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none"
+        }
+      },
+      "type": "bargauge"
+    },
+    {
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "fields": "",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_dataset_drift_detected",
+          "legendFormat": "Dataset drift detected",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_retraining_required",
+          "legendFormat": "Retraining required",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "description": "Evidence snapshot from the latest verified local run. Grafana refresh does not rerun drift detection or the closed-loop E2E test.",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 8
+      },
+      "id": 703,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "title": "STAGE 6 SNAPSHOT | Detection and retraining decision",
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "color": "green",
+                  "text": "PASS"
+                },
+                "0": {
+                  "color": "red",
+                  "text": "FAIL"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1E-06
+              }
+            ],
+            "mode": "absolute"
+          },
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1.0,
+          "min": 0.0
+        }
+      },
+      "type": "stat"
+    },
+    {
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "fields": "",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_roc_auc",
+          "legendFormat": "{{series}} ROC-AUC",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_drift_roc_auc_drop",
+          "legendFormat": "ROC-AUC drop",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "description": "Evidence snapshot from the latest verified local run. Grafana refresh does not rerun drift detection or the closed-loop E2E test.",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 8
+      },
+      "id": 704,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "title": "STAGE 6 SNAPSHOT | Champion ROC-AUC under drift",
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1E-06
+              }
+            ],
+            "mode": "absolute"
+          },
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1.0,
+          "min": 0.0
+        }
+      },
+      "type": "stat"
+    },
+    {
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "fields": "",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_closed_loop_e2e_test_passed",
+          "legendFormat": "Local E2E test",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_closed_loop_candidate_artifact_sha256_verified",
+          "legendFormat": "Candidate artifact SHA-256 verified",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "description": "JUnit-backed local isolated E2E snapshot. This is not a live Airflow DAG execution or a Kubernetes rollout.",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 16
+      },
+      "id": 705,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "title": "STAGE 7 LOCAL E2E SNAPSHOT | Closed-loop gate",
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "color": "green",
+                  "text": "PASS"
+                },
+                "0": {
+                  "color": "red",
+                  "text": "FAIL"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1E-06
+              }
+            ],
+            "mode": "absolute"
+          },
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1.0,
+          "min": 0.0
+        }
+      },
+      "type": "stat"
+    },
+    {
+      "options": {
+        "text": {},
+        "reduceOptions": {
+          "fields": "",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "displayMode": "basic",
+        "minVizHeight": 10,
+        "orientation": "horizontal",
+        "showUnfilled": true,
+        "minVizWidth": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_closed_loop_stage_completed",
+          "legendFormat": "{{stage}}",
+          "instant": true,
+          "range": false,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "description": "Six lifecycle assertions passed in test_end_to_end_closed_loop_v1_to_v2_and_rollback; local test evidence, not an external deployment.",
+      "gridPos": {
+        "h": 4,
+        "w": 9,
+        "x": 6,
+        "y": 16
+      },
+      "id": 706,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "title": "STAGE 7 LOCAL E2E SNAPSHOT | Verified lifecycle",
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "max": 1.0,
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1E-06
+              }
+            ],
+            "mode": "absolute"
+          },
+          "min": 0.0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none"
+        }
+      },
+      "type": "bargauge"
+    },
+    {
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "mlops_closed_loop_model_quality",
+          "legendFormat": "{{version}} / {{metric}}",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "editorMode": "code"
+        }
+      ],
+      "description": "Verified metrics from the successful isolated local E2E test; these are evidence snapshots, not live model-quality telemetry.",
+      "gridPos": {
+        "h": 4,
+        "w": 9,
+        "x": 15,
+        "y": 16
+      },
+      "id": 707,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "title": "STAGE 7 LOCAL E2E SNAPSHOT | v1 baseline and v2 candidate metrics",
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "mappings": [],
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1E-06
+              }
+            ],
+            "mode": "absolute"
+          },
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1.0,
+          "min": 0.0
+        }
+      },
+      "type": "table"
+    },
+    {
+      "id": 708,
+      "type": "timeseries",
+      "title": "2. API Health | Live inference throughput",
+      "description": "Actual inference requests per second computed from the deployed API latency histogram count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(credit_scoring_inference_latency_seconds_count{namespace=\"default\"}[15m]))",
+          "legendFormat": "Inference requests/sec",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "editorMode": "code"
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "overrides": [],
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "showPoints": "never",
+            "spanNulls": false,
+            "lineWidth": 2,
+            "fillOpacity": 15
+          },
+          "min": 0
+        }
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "placement": "bottom",
+          "displayMode": "list",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "showLegend": true
         }
       }
     }
-  ]
+  ],
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "version": 4,
+  "description": "Live Kubernetes API telemetry, infrastructure and HPA metrics, plus clearly labeled Stage 6 drift and Stage 7 local E2E evidence snapshots."
 }
-

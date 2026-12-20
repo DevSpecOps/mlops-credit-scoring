@@ -120,7 +120,8 @@ spec:
               drop:
                 - ALL
           ports:
-            - containerPort: 8000
+            - name: http
+              containerPort: 8000
           envFrom:
             - configMapRef:
                 name: scoring-api-config
@@ -202,7 +203,24 @@ spec:
               drop:
                 - ALL
           ports:
-            - containerPort: 8501
+            - name: http
+              containerPort: 8501
+          readinessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: 8501
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: 8501
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
           env:
             - name: BACKEND_URL
               value: "http://credit-scoring-service:80"

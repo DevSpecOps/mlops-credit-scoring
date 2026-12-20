@@ -145,7 +145,7 @@ def run_drift_check(
     }
     drifted_features = [name for name, pvalue in feature_pvalues.items() if pvalue < 0.05]
     drift_share = len(drifted_features) / len(feature_cols)
-    dataset_drift = drift_share >= 0.5
+    dataset_drift = drift_share >= threshold
 
     labeled_df = (
         current_data.dropna(subset=["target"])
