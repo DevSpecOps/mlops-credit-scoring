@@ -76,3 +76,12 @@ RUN python -c "import torch, pip, joblib, numpy, pandas, sklearn, onnx, onnxrunt
     print('GPU benchmark image dependency preflight: PASS')"
 
 CMD ["python", "scripts/model_training/benchmark.py"]
+
+# Run benchmark workloads with an unprivileged user.
+RUN groupadd --system benchmark \
+    && useradd --system --uid 10001 --gid benchmark \
+        --create-home --home-dir /home/benchmark \
+        --shell /usr/sbin/nologin benchmark \
+    && chown -R benchmark:benchmark ${VIRTUAL_ENV} /workspace /home/benchmark
+
+USER 10001:10001
