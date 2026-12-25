@@ -30,7 +30,9 @@ stages:
       - models/model.onnx
 
   benchmark_quantize:
-    cmd: python scripts/model_training/benchmark.py
+    cmd: >-
+      python -c "from scripts.model_training.benchmark import run_benchmarks;
+      run_benchmarks(regenerate_quantized=True)"
     deps:
       - scripts/model_training/benchmark.py
       - models/model.onnx

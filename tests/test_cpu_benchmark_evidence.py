@@ -5,7 +5,9 @@ from pathlib import Path
 
 def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     project_root = Path(__file__).resolve().parents[1]
-    report_path = project_root / "models" / "benchmark_report.json"
+    # Runtime benchmark reports are mutable and may be rewritten by earlier tests.
+    # Validate the immutable, committed CPU evidence snapshot instead.
+    report_path = project_root / "docs" / "benchmarks" / "cpu-benchmark.json"
     assert report_path.is_file()
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert re.fullmatch(r"[0-9a-f]{40}", str(report.get("git_commit", "")).lower())

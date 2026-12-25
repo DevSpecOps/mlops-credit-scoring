@@ -34,13 +34,14 @@ def measure_latency(fn, iterations: int = 200, warmup: int = 30, sync_cuda: bool
     }
 
 
-def run_benchmarks():
+def run_benchmarks(regenerate_quantized: bool = False):
+    """Benchmark current artifacts; optionally rebuild INT8 for a retraining run."""
     fp32_path = "models/model.onnx"
     int8_path = "models/model_quantized.onnx"
 
-    # Reuse the exact committed INT8 artifact when present; do not silently
-    # regenerate a different model while collecting hardware benchmark data.
-    if not os.path.isfile(int8_path):
+    # Hardware benchmark runs preserve the committed INT8 artifact. The DVC
+    # retraining stage explicitly requests quantization from the newly exported FP32 model.
+    if regenerate_quantized or not os.path.isfile(int8_path):
         quantize_dynamic(
             model_input=fp32_path,
             model_output=int8_path,

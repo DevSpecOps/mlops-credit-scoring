@@ -45,7 +45,7 @@ def test_end_to_end_closed_loop_v1_to_v2_and_rollback(tmp_path, monkeypatch):
     # 1. Baseline v1 release published to S3 and promoted as initial Champion
     v1_id = train(run_id="v1.0.0-baseline", seed=10)
     export_and_validate()
-    run_benchmarks()
+    run_benchmarks(regenerate_quantized=True)
     m1 = build_release_manifest()
     promote_candidate(
         {
@@ -81,7 +81,7 @@ def test_end_to_end_closed_loop_v1_to_v2_and_rollback(tmp_path, monkeypatch):
     # 3. Retrain v2 candidate, package & publish to S3
     v2_id = train(run_id="v2.0.0-retrained", seed=42)
     export_and_validate()
-    run_benchmarks()
+    run_benchmarks(regenerate_quantized=True)
     m2 = build_release_manifest()
     assert m2["model_sha256"] != sha1
 
