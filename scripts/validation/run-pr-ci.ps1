@@ -3,7 +3,8 @@ param(
     [string]$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$TestImage = 'credit-scoring-test:local-pr-ci',
     [string]$ApiImage = 'credit-scoring-api:local-pr-ci',
-    [string]$FrontendImage = 'credit-scoring-frontend:local-pr-ci'
+    [string]$FrontendImage = 'credit-scoring-frontend:local-pr-ci',
+    [string]$GpuImage = 'credit-scoring-benchmark-gpu:local-pr-ci'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -151,12 +152,14 @@ groups = document["spec"]["groups"]
 assert groups, "PrometheusRule contains no groups"
 print(yaml.safe_dump({"groups": groups}, sort_keys=False), end="")
 '@
-    $extractOutput = Invoke-NativeCapture -FilePath $docker -Arguments @(
-        'run', '--rm', '--network', 'none', '--mount', $repoMount,
-        '--workdir', '/workspace', $TestImage, 'python', '-c', $extractCode
-    ) -Label 'Extract Kubernetes PrometheusRule'
-    $yamlText = [string]::Join([Environment]::NewLine, @($extractOutput | ForEach-Object { [string]$_ })).Trim()
+    Write-Host ''
+    Write-Host '>>> Extract Kubernetes PrometheusRule' -ForegroundColor Cyan
+    $extractOutput = & $docker 'run' '--rm' '--network' 'none' '--mount' $repoMount '--workdir' '/workspace' $TestImage 'python' '-c' $extractCode
+    $extractExitCode = $LASTEXITCODE
+    if ($extractExitCode -ne 0) { throw "PrometheusRule extraction failed with exit code $extractExitCode." }
+    $yamlText = [string]::Join([Environment]::NewLine, [string[]]$extractOutput).Trim()
     if ([string]::IsNullOrWhiteSpace($yamlText)) { throw 'PrometheusRule extraction returned empty YAML.' }
+    Write-Host '[PASS] Extract Kubernetes PrometheusRule' -ForegroundColor Green
     [IO.File]::WriteAllText($tempRules, $yamlText + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
     $rulesMount = "type=bind,source=$tempRules,target=/etc/prometheus/kubernetes-alerts.yml,readonly"
 
@@ -166,6 +169,45 @@ print(yaml.safe_dump({"groups": groups}, sort_keys=False), end="")
         '/etc/prometheus/kubernetes-alerts.yml'
     ) -Label 'Kubernetes PrometheusRule validation'
     [void]$passed.Add('Kubernetes PrometheusRule')
+
+    Invoke-Native -FilePath $docker -Arguments @(
+        'build', '--file', (Join-Path $repo 'deployment\\docker\\Dockerfile.benchmark-gpu'),
+        '--tag', $GpuImage, $repo
+    ) -Label 'Build pinned CUDA benchmark image'
+    [void]$passed.Add('CUDA benchmark image build')
+
+    $gpuProbe = @'
+import os
+import torch
+import numpy
+import pandas
+import sklearn
+import onnx
+import onnxruntime
+
+assert os.getuid() == 10001, f"Expected non-root UID 10001, got {os.getuid()}"
+assert torch.__version__.startswith("2.10.0"), torch.__version__
+assert torch.version.cuda == "13.0", torch.version.cuda
+assert torch.cuda.is_available(), "CUDA is not available in the container"
+torch.cuda.init()
+device = torch.cuda.get_device_name(0)
+assert "RTX 3060" in device, device
+x = torch.randn((128, 128), device="cuda")
+y = x @ x
+torch.cuda.synchronize()
+assert torch.isfinite(y).all().item()
+assert "CPUExecutionProvider" in onnxruntime.get_available_providers()
+print("GPU:", device)
+print("PyTorch:", torch.__version__)
+print("CUDA:", torch.version.cuda)
+print("UID:", os.getuid())
+print("[PASS] Non-root CUDA runtime and benchmark dependencies")
+'@
+    Invoke-Native -FilePath $docker -Arguments @(
+        'run', '--rm', '--gpus', 'all', '--network', 'none',
+        '--entrypoint', 'python', $GpuImage, '-c', $gpuProbe
+    ) -Label 'Verify non-root CUDA runtime'
+    [void]$passed.Add('Non-root CUDA runtime')
 
     Invoke-Native -FilePath $trivy -Arguments @(
         'config', '--severity', 'HIGH,CRITICAL', '--exit-code', '1',
