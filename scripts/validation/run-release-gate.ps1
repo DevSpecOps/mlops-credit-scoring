@@ -1,8 +1,15 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipPythonSuite
+    [ValidateSet('main', 'exam-finalization')]
+    [string]$ExpectedBranch = 'main',
+    [switch]$SkipPythonSuite,
+    [string]$DockerHostRepositoryPath = $env:MLOPS_DOCKER_HOST_REPO_PATH,
+    [string]$DockerTrivyCacheVolume = $env:MLOPS_TRIVY_CACHE_DOCKER_VOLUME
 )
 
+if ($SkipPythonSuite) {
+    throw 'SkipPythonSuite is prohibited for the final exam release gate. Run the complete isolated Python test suite.'
+}
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -42,16 +49,50 @@ if ($LASTEXITCODE -ne 0 -or -not $rootOutput) { throw 'Cannot resolve Git root.'
 $root = [IO.Path]::GetFullPath(($rootOutput | Out-String).Trim())
 Set-Location -LiteralPath $root
 
+# Docker Desktop runs its daemon on the Windows host, so a Linux Sandbox path
+# such as /workspace is not a valid daemon-side bind source. Supply the original
+# Windows repository path explicitly when running from the Linux Sandbox.
+if ([string]::IsNullOrWhiteSpace($DockerHostRepositoryPath)) {
+    if ($env:OS -ne 'Windows_NT') {
+        throw 'Docker host repository path is required on non-Windows clients. Pass -DockerHostRepositoryPath D:/path/to/mlops-credit-scoring or set MLOPS_DOCKER_HOST_REPO_PATH.'
+    }
+    $DockerHostRepositoryPath = $root
+}
+$rootDocker = $DockerHostRepositoryPath.TrimEnd('/', '\').Replace('\', '/')
+if ($env:OS -ne 'Windows_NT' -and $rootDocker -notmatch '^[A-Za-z]:/') {
+    throw "Docker host repository path must be an absolute Windows drive path (for example D:/repo), found: $rootDocker"
+}
+
 # Security and validation tools are pinned Docker images. No Windows Trivy,
 # Terraform, or promtool installation is required on the mentor's machine.
 $TrivyImage = 'aquasec/trivy:0.77.0'
 $PrometheusToolImage = 'prom/prometheus:v3.16.0'
 $TerraformImage = 'hashicorp/terraform:1.7.5'
 $TestRunnerImage = 'credit-scoring-test:local-validation'
-$rootDocker = $root.Replace('\', '/')
-$trivyCache = Join-Path $env:LOCALAPPDATA 'Trivy\docker-cache'
-New-Item -ItemType Directory -Path $trivyCache -Force | Out-Null
-$trivyCacheDocker = $trivyCache.Replace('\', '/')
+if (-not [string]::IsNullOrWhiteSpace($DockerTrivyCacheVolume)) {
+    if ($DockerTrivyCacheVolume -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') {
+        throw 'DockerTrivyCacheVolume must be a Docker named-volume name, not a path.'
+    }
+    $trivyCacheDocker = $DockerTrivyCacheVolume
+} else {
+    if ($env:OS -ne 'Windows_NT') {
+        throw 'A Docker named volume is required for Trivy cache on non-Windows clients. Pass -DockerTrivyCacheVolume mlops-release-trivy-cache or set MLOPS_TRIVY_CACHE_DOCKER_VOLUME.'
+    }
+    $trivyCache = Join-Path $env:LOCALAPPDATA 'Trivy\docker-cache'
+    New-Item -ItemType Directory -Path $trivyCache -Force | Out-Null
+    $trivyCacheDocker = $trivyCache.Replace('\', '/')
+}
+
+function Get-DockerHostRepositoryPath {
+    param([Parameter(Mandatory = $true)][string]$LocalPath)
+    $fullPath = [IO.Path]::GetFullPath($LocalPath)
+    $relativePath = [IO.Path]::GetRelativePath($root, $fullPath)
+    if ($relativePath -eq '..' -or $relativePath.StartsWith("..$([IO.Path]::DirectorySeparatorChar)") -or $relativePath.StartsWith("..$([IO.Path]::AltDirectorySeparatorChar)")) {
+        throw "Docker bind source is outside the repository root: $LocalPath"
+    }
+    if ($relativePath -eq '.') { return $rootDocker }
+    return ($rootDocker.TrimEnd('/') + '/' + $relativePath.Replace('\', '/').TrimStart('/'))
+}
 
 function Invoke-TrivyContainer {
     param(
@@ -75,7 +116,7 @@ function Invoke-TrivyContainer {
 $branch = (& $git branch --show-current | Out-String).Trim()
 $origin = (& $git remote get-url origin | Out-String).Trim()
 $head = (& $git rev-parse HEAD | Out-String).Trim()
-if ($branch -ne 'main') { throw "Expected branch main, found '$branch'." }
+if ($branch -ne $ExpectedBranch) { throw "Expected branch '$ExpectedBranch', found '$branch'." }
 if ($origin -ne 'https://github.com/DevSpecOps/mlops-credit-scoring.git') {
     throw "Unexpected origin remote: $origin"
 }
@@ -102,6 +143,15 @@ try {
         '.trivyignore.yaml',
         'scripts/validation/run-all.ps1',
         'scripts/validation/run-live-observability.ps1',
+        'scripts/validation/validate_airflow_dag.py',
+        'tests/test_cpu_benchmark_evidence.py',
+        'scripts/validation/run-cpu-benchmark.ps1',
+        'requirements-airflow.txt',
+        'docs/runbooks/incident-response.md',
+        'docs/benchmarks/cpu-benchmark.json',
+        'docs/benchmarks/cpu-benchmark.md',
+        'deployment/docker/Dockerfile.airflow',
+        'scripts/model_training/benchmark.py',
         'monitoring/grafana/dashboard.json',
         'monitoring/evidence-exporter/server.py',
         'monitoring/evidence-exporter/metrics.prom',
@@ -151,7 +201,7 @@ try {
     if (-not $SkipPythonSuite) {
         Write-Section '2/8 — COMPLETE ISOLATED PYTHON VALIDATION'
         $pythonRunner = Join-Path $root 'scripts\validation\run-all.ps1'
-        & $pythonRunner
+        & $pythonRunner -RebuildTestImage
         if (-not $?) { throw 'The isolated Python validation runner failed.' }
     } else {
         Write-Section '2/8 — PYTHON VALIDATION SKIPPED BY EXPLICIT SWITCH'
@@ -171,7 +221,7 @@ try {
             throw "Required Prometheus validation input is missing: $required"
         }
     }
-    $promDirDocker = $promDir.Replace('\', '/')
+    $promDirDocker = Get-DockerHostRepositoryPath -LocalPath $promDir
     Write-Host "Using official Prometheus validation image: $PrometheusToolImage"
     Invoke-Native $docker @(
         'run','--rm','--entrypoint','/bin/promtool',
@@ -208,7 +258,7 @@ print(yaml.safe_dump({"groups": groups}, sort_keys=False), end="")
     $kubeRulesPath = Join-Path $resultDir 'kubernetes-alerts.yml'
     $kubeRulesText = (($groupsOutput -join "`n").TrimEnd() + "`n")
     [IO.File]::WriteAllText($kubeRulesPath, $kubeRulesText, [Text.UTF8Encoding]::new($false))
-    $kubeRulesDocker = $kubeRulesPath.Replace('\', '/')
+    $kubeRulesDocker = Get-DockerHostRepositoryPath -LocalPath $kubeRulesPath
     Invoke-Native $docker @(
         'run','--rm','--entrypoint','/bin/promtool',
         '-v',"${kubeRulesDocker}:/etc/prometheus/kubernetes-alerts.yml:ro",
@@ -223,7 +273,7 @@ print(yaml.safe_dump({"groups": groups}, sort_keys=False), end="")
         throw 'Terraform staging/production environment folders were not found.'
     }
     $tfImage = $TerraformImage
-    $infraDockerPath = $infra
+    $infraDockerPath = Get-DockerHostRepositoryPath -LocalPath $infra
     Invoke-Native $docker @(
         'run','--rm','--entrypoint','sh',
         '-v',"${infraDockerPath}:/infra",'-w','/infra',$tfImage,
@@ -265,7 +315,18 @@ print(yaml.safe_dump({"groups": groups}, sort_keys=False), end="")
         'build','--file',(Join-Path $root 'deployment\docker\Dockerfile.trainer'),
         '--tag',$trainerImage,$root
     ) 'Build reproducible trainer production image for security scan'
-    $imagesToScan = @($requiredImages + @($trainerImage)) | Select-Object -Unique
+    $airflowImage = 'credit-scoring-airflow:release-gate'
+    Invoke-Native $docker @(
+        'build','--file',(Join-Path $root 'deployment\docker\Dockerfile.airflow'),
+        '--tag',$airflowImage,$root
+    ) 'Build Airflow production runtime for DAG validation'
+    Invoke-Native $docker @(
+        'run','--rm','--env','AIRFLOW_HOME=/opt/airflow',
+        '--env','AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/scripts/orchestration',
+        '--entrypoint','python',$airflowImage,
+        '/opt/airflow/project/scripts/validation/validate_airflow_dag.py'
+    ) 'Airflow DagBag import, dependency and schedule validation'
+    $imagesToScan = @($requiredImages + @($trainerImage, $airflowImage)) | Select-Object -Unique
     foreach ($image in $imagesToScan) {
         Invoke-TrivyContainer -TrivyArguments @(
             'image','--scanners','vuln','--severity','HIGH,CRITICAL',

@@ -1,6 +1,7 @@
 # Airflow 3.4.1 / Python 3.11 compatible runtime
 numpy==2.4.6
-pandas==3.1.2
+# Evidently 0.7.23 uses a pandas private API removed in 3.1; see evidentlyai/evidently#1974.
+pandas==3.0.6
 scipy==1.17.1
 scikit-learn==1.9.1
 joblib==1.6.0
@@ -9,3 +10,4 @@ onnxruntime==1.32.0
 dvc[s3]==3.67.1
 boto3==1.43.117
 kubernetes==37.0.3
+evidently==0.7.23

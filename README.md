@@ -24,8 +24,8 @@ Financial institutions require low-latency credit default risk scoring (target l
 ```mermaid
 flowchart LR
     subgraph CI_CD [CI/CD & Security Gate]
-        GA[GitHub Actions<br/>Flake8 + 29 Pytest + Promtool] --> TRIVY[Blocking Trivy Gate<br/>Config + Image HIGH/CRITICAL Scans]
-        TRIVY --> GHCR[GHCR Registry<br/>API + Frontend + Trainer SHA]
+        GA[GitHub Actions<br/>Flake8 + 31 Pytest + Promtool] --> TRIVY[Blocking Trivy Gate<br/>Config + Image HIGH/CRITICAL Scans]
+        TRIVY --> GHCR[GHCR Registry<br/>API + Frontend + Trainer + Airflow SHA]
     end
     subgraph ART [S3 / DVC Versioned Delivery]
         AF[Apache Airflow DAG<br/>Train + Package Release] -->|Upload ONNX + manifest.json| S3[Object Storage S3<br/>releases/v-id/]
@@ -40,20 +40,20 @@ flowchart LR
     subgraph OBS [Observability & Drift Detection]
         API -->|/metrics| PROM[Prometheus & Grafana<br/>6-Section Dashboard]
         API -->|Logs| LOKI[Fluent Bit -> Loki & YC Logging]
-        AF -->|Reference/current CSV + labels| DRIFT[KS / Chi-square statistical checks<br/>and labeled-window model evaluation]
+        AF -->|Reference/current CSV + labels| DRIFT[Evidently DataDriftPreset + SciPy supervised checks<br/>and labeled-window model evaluation]
         DRIFT -->|Retraining decision + cooldown| AF
     end
 ```
 
 ## 4. Repository Structure
-* .github/workflows/ci-cd.yml - Build-once CI/CD (API+Frontend+Trainer), Trivy gate, Kind clusters & imageID rollback
+* .github/workflows/ci-cd.yml - Build-once CI/CD (API+Frontend+Trainer+Airflow), Trivy gate, Kind clusters & imageID rollback
 * api/app.py - FastAPI service with MODEL_VERSION, SHA256 check, A/B routing & /metrics
 * frontend/app.py - Standalone Streamlit UI communicating with Backend REST API
 * deployment/ - Multi-stage Dockerfiles (API, Frontend, Trainer) & Kubernetes manifests (+InitContainer, HPA, NetworkPolicy)
 * infrastructure/ - Modular Terraform (network, kubernetes v1.35, storage KMS, monitoring) for staging & production
-* monitoring/ - Prometheus scrape configs and alert rules, K8s RBAC, Grafana operational dashboard, reproducible evidence exporter, Fluent Bit, and statistical drift runtime
-* scripts/ - Dataset & drift scenario generators, PyTorch/ONNX training, CPU/CUDA benchmark, S3 packager, registry & Airflow DAG
-* tests/ - 29 automated Pytest tests (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E, Orchestration Runtime)
+* monitoring/ - Prometheus scrape configs and alert rules, K8s RBAC, Grafana operational dashboard, reproducible evidence exporter, Fluent Bit, Evidently DataDriftPreset and supervised SciPy drift runtime
+* scripts/ - Dataset & drift scenario generators, PyTorch/ONNX training, CPU-first benchmark with optional CUDA measurements, S3 packager, registry & Airflow DAG
+* tests/ - 31 automated Pytest tests (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E, Orchestration Runtime)
 ## 5. Model Development & Optimization
 ### 5.1 Dataset
 Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 features) generated via scripts/data/generate_dataset.py and tracked via dvc.yaml.
@@ -65,6 +65,8 @@ Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 feat
 * FP32 ONNX export validated against PyTorch (max_diff = 1.19e-07).
 * Dynamic INT8 quantization evaluated on data/processed/validation.csv during the 2026-12-19 CPU benchmark: FP32 ROC-AUC 0.9850 vs INT8 ROC-AUC 0.9848 (mean_abs_diff = 0.0015). Artifact size: 14.39 KB -> 7.90 KB (-45.1%). INT8 CPU median latency was higher for batch 1 (0.0150 ms vs 0.0097 ms FP32) and lower for batch 64 (0.0185 ms vs 0.0188 ms FP32). These single-run microbenchmark results do not establish a consistent CPU latency benefit.
 ### 5.5 Benchmark Results (models/benchmark_report.json)
+
+The required benchmark is CPU-only and reproducible in the CPU Docker test runner: PyTorch CPU, ONNX FP32 CPU and ONNX INT8 CPU are measured at batch sizes 1, 16, 64 and 256. CUDA is optional supplementary evidence and is never required for a mentor or CI runner. Use scripts/validation/run-cpu-benchmark.ps1 for the portable CPU report; scripts/validation/run-gpu-benchmark.ps1 is optional on CUDA-capable hosts only.
 Re-benchmarked on 2026-12-19 in the CPU-only Docker Test Runner (Python 3.11.18, PyTorch 2.10.0+cpu, ONNX Runtime 1.32.0), with 30 warmup iterations and 200 timed runs per batch size, seed=42, using data/processed/validation.csv:
 
 | Runtime / Execution Mode | Batch 1 Median | Batch 64 Median | Artifact Size | Concurrency (8 Threads, Batch 32) |
@@ -77,6 +79,8 @@ Re-benchmarked on 2026-12-19 in the CPU-only Docker Test Runner (Python 3.11.18,
 * The 8-thread throughput is an in-process ONNX Runtime microbenchmark (200 requests x batch size 32). It is not end-to-end FastAPI/API throughput or a production capacity measurement. CUDA inference was not measured because this benchmark environment had no CUDA GPU.
 
 ## 6. Cloud Infrastructure (Terraform)
+
+Terraform staging/production configurations are validated with fmt/init/validate and Trivy. A paid Yandex Cloud Managed Kubernetes deployment was not provisioned and `terraform apply` was not executed in this local release; the Docker Desktop Kubernetes cluster is the verified runtime environment. The Terraform configuration describes the intended cloud deployment but is not presented as a live cloud cluster.
 * Yandex Cloud Managed Kubernetes v1.35 (REGULAR channel), autoscaling CPU & GPU node pools.
 * Dedicated S3 state bucket (credit-scoring-tfstate-remote), KMS-encrypted private ML bucket, least-privilege IAM roles, and K8s NetworkPolicy.
 
@@ -89,7 +93,7 @@ Re-benchmarked on 2026-12-19 in the CPU-only Docker Test Runner (Python 3.11.18,
 
 ## 8. CI/CD & Security
 * Build-once pipeline publishes SHA-tagged API, Frontend, and Trainer images to GHCR. Trivy Config and image vulnerability scans are blocking gates for HIGH/CRITICAL findings.
-* The latest completed local scans of all three production images reported 0 HIGH/CRITICAL findings; this is a local scan result, not a claim about a newer GitHub Actions run.
+* The latest completed local scans of the API, Frontend and Trainer production images reported 0 HIGH/CRITICAL findings. The Airflow orchestration image is now built, DagBag-validated and Trivy-scanned in the CI/release gates.
 * Ephemeral Kind staging and production-like clusters verify rollout, smoke tests, and exact container imageID restoration on rollback.
 
 ## 9. Observability
@@ -126,7 +130,9 @@ The runtime implementation is `monitoring/airflow_drift.py`; `monitoring/evident
 * The drift check requires at least 100 rows. Retraining is requested when the drift-share threshold is met, target/concept shift is detected, or the ROC-AUC drop exceeds 0.05. The caller controls `cooldown_hours`; the direct function default is 0 hours.
 
 ## 11. Automated Retraining (scripts/orchestration/retraining_dag.py)
-1. detect_data_drift - checks covariate drift, labeled target shift, and Champion performance decay using the SciPy-based runtime in monitoring/airflow_drift.py.
+
+The Airflow production image is built and the DAG is imported through Airflow DagBag in CI and the local Release Gate. This validates imports, task topology, schedule and operator configuration. The local Docker Desktop environment does not run an Airflow scheduler; the isolated Closed-Loop E2E test is not represented as a live Airflow DAG run.
+1. detect_data_drift - executes Evidently DataDriftPreset for feature distributions and uses the companion SciPy runtime for supervised target shift, Champion performance decay and the retraining decision.
 2. retrain_and_quantize_model - runs SHA-pinned Trainer Pod, pulls/commits DVC, and uploads versioned release to S3 via package_release.py.
 3. validate_candidate_model - fetches manifest & ONNX from S3 URI, verifies SHA256, and evaluates hold-out metrics.
 4. promote_and_register_model - enforces should_promote gates and atomically updates models/registry.json.
@@ -172,7 +178,7 @@ docker run --rm credit-scoring-test:local flake8 api/ scripts/ tests/ monitoring
 # Run the complete Pytest suite.
 docker run --rm credit-scoring-test:local python -m pytest tests/ -v
 
-# Latest verified run (2026-12-19): 29 passed, 3 warnings.
+# Each execution writes its own JUnit XML and gate logs under artifacts/test-results; generated results are excluded from Git.
 
 # 2. Validate Prometheus & Alerting rules with promtool
 docker run --rm --entrypoint promtool -v "${PWD}/monitoring/prometheus:/etc/prometheus" prom/prometheus:v3.16.0 check config /etc/prometheus/prometheus.yml
@@ -243,10 +249,10 @@ The final application release was rolled out and verified in the existing `defau
 
 ### Stage 6 — Drift Detection Evidence
 
-The verified local drift run evaluated a 400-row labeled synthetic window. Seven of 20 features were flagged by two-sample KS testing (`p < 0.05`), giving a drift share of 0.35 against the configured 0.35 threshold. Champion ROC-AUC changed from 0.9850 to 0.9793 on this window, and the report set `retraining_required=true`. These are results from the recorded run in `monitoring/reports/drift_metrics.json`, not continuously recomputed live telemetry.
+The verified local drift run evaluated a 400-row labeled synthetic window. Seven of 20 features were flagged by two-sample KS testing (`p < 0.05`), giving a drift share of 0.35 against the configured 0.35 threshold. Champion ROC-AUC changed from 0.9850 to 0.9793 on this window, and the report set `retraining_required=true`. These are results from the recorded run in `monitoring/reports/drift_metrics.json`, not continuously recomputed live telemetry. The 2026-12-19 report predates the current Evidently integration and is retained as historical evidence from the earlier SciPy-based run. The current Evidently DataDriftPreset integration and native HTML/JSON snapshot persistence are validated separately by `test_airflow_drift_runs_evidently_and_writes_native_snapshots`; this evidence is not represented as a live Airflow scheduler or DAG execution.
 
 ### Stage 7 — Closed-Loop Retraining, S3 Verification & Automated Test Coverage
-The test `test_end_to_end_closed_loop_v1_to_v2_and_rollback` passed in the 29-test local suite. It verifies the local v1 baseline, drift trigger, v2 candidate training/validation, release promotion, SHA-256-checked local artifact fetch, API health version checks, and rollback to v1. This is an isolated local E2E test; it is not a live Airflow DAG execution or a Kubernetes rollout.
+The test `test_end_to_end_closed_loop_v1_to_v2_and_rollback` passed in the 31-test local suite. It verifies the local v1 baseline, drift trigger, v2 candidate training/validation, release promotion, SHA-256-checked local artifact fetch, API health version checks, and rollback to v1. This is an isolated local E2E test; it is not a live Airflow DAG execution or a Kubernetes rollout.
 
 The integrated Grafana capture combines current API telemetry with the Stage 6 and Stage 7 evidence snapshots:
 
@@ -287,3 +293,7 @@ The scheduled retraining workflow operates on the data and DVC state made availa
 
 ## 15. Conclusion
 All eight MLOps lifecycle domains - from PyTorch/ONNX optimization and Terraform 1.35 IaC to Trivy-gated CI/CD, A/B serving, 3-contour drift monitoring, S3/InitContainer versioned delivery, and atomic model promotion - are implemented, tested, and reproducible.
+
+## Incident Response
+
+Operational response procedures for service outage, latency, restarts, model degradation, drift-triggered retraining and rollback are documented in [the incident response runbook](docs/runbooks/incident-response.md).
