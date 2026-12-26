@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -12,6 +13,36 @@ def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert re.fullmatch(r"[0-9a-f]{40}", str(report.get("git_commit", "")).lower())
     assert isinstance(report.get("git_worktree_dirty"), bool)
+    assert report["git_worktree_dirty"] is False, (
+        "Committed benchmark evidence must come from a clean source tree. "
+        "Regenerate it from a clean commit."
+    )
+    provenance = report.get("provenance", {})
+    hashes = provenance.get("sha256", {})
+    expected_provenance_files = {
+        "scripts/model_training/benchmark.py",
+        "scripts/model_training/train_nn.py",
+        "scripts/data/generate_dataset.py",
+        "data/processed/validation.csv",
+        "models/credit_nn.pth",
+        "models/scaler.pkl",
+        "models/model.onnx",
+        "models/model_quantized.onnx",
+    }
+    assert expected_provenance_files <= hashes.keys()
+    assert all(re.fullmatch(r"[0-9a-f]{64}", str(hashes[path])) for path in expected_provenance_files)
+    generated_inputs = provenance.get("generated_inputs", {})
+    assert generated_inputs.get("dataset_generator") == "scripts/data/generate_dataset.py"
+    assert generated_inputs.get("dataset_seed") == 42
+    assert generated_inputs.get("dataset_shape") == {"samples": 2000, "features": 20}
+    assert generated_inputs.get("model_checkpoint") == "models/credit_nn.pth"
+    assert generated_inputs.get("model_checkpoint_versioned") is True
+    for relative_path in expected_provenance_files:
+        actual_sha256 = hashlib.sha256((project_root / relative_path).read_bytes()).hexdigest()
+        assert hashes[relative_path] == actual_sha256, (
+            f"Benchmark input provenance mismatch for {relative_path}: "
+            f"{hashes[relative_path]} != {actual_sha256}. Regenerate the benchmark evidence."
+        )
     providers = report.get("onnx_execution_providers", {})
     assert "CPUExecutionProvider" in providers.get("fp32", [])
     assert "CPUExecutionProvider" in providers.get("int8", [])

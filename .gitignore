@@ -36,3 +36,4 @@ artifacts/test-results/
 # Generated local live-observability run evidence
 artifacts/live-observability/
 !scripts/validation/*.ps1
+!/models/credit_nn.pth

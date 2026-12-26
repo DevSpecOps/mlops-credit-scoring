@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
-    [string]$ProjectRoot = 'D:\session\sem3\autoDelivery\exam\mlops-credit-scoring',
-    [string]$DockerImage = 'credit-scoring-test:local-validation'
+    [string]$ProjectRoot = (Join-Path $PSScriptRoot '..\..'),
+    [string]$DockerImage = 'credit-scoring-test:local-validation',
+    [string]$ExpectedBranch = 'main'
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -23,7 +24,7 @@ $rootOutput = & git -C $requestedRoot rev-parse --show-toplevel 2>$null
 if ($LASTEXITCODE -ne 0 -or -not $rootOutput) { throw "Not a Git repository: $requestedRoot" }
 $root = [IO.Path]::GetFullPath(($rootOutput | Out-String).Trim())
 Set-Location -LiteralPath $root
-if ((& git branch --show-current | Out-String).Trim() -ne 'main') { throw 'Expected Git branch main.' }
+if ((& git branch --show-current | Out-String).Trim() -ne $ExpectedBranch) { throw "Expected Git branch '$ExpectedBranch'." }
 if ((& git remote get-url origin | Out-String).Trim() -ne 'https://github.com/DevSpecOps/mlops-credit-scoring.git') { throw 'Unexpected Git origin.' }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not found. Start Docker Desktop.' }
 
@@ -45,20 +46,25 @@ $commit = (& git -C $root rev-parse HEAD | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Could not resolve exact 40-character benchmark commit.' }
 $workingTreeStatus = @(& git -C $root status --porcelain --untracked-files=all)
 if ($LASTEXITCODE -ne 0) { throw 'Could not determine benchmark working-tree state.' }
-$workingTreeDirty = if ($workingTreeStatus.Count -gt 0) { 'true' } else { 'false' }
+if ($workingTreeStatus.Count -gt 0) {
+    $dirtySummary = $workingTreeStatus -join "`n"
+    throw "Benchmark requires a clean working tree. Commit or remove these changes first:`n$dirtySummary"
+}
+$workingTreeDirty = 'false'
 $prefix = @('run','--rm','--network','none','--mount',$mount,'--workdir','/workspace',
     '--env',"GIT_COMMIT=$commit",'--env',"GIT_WORKTREE_DIRTY=$workingTreeDirty",
     '--env','CUDA_VISIBLE_DEVICES=','--env','NVIDIA_VISIBLE_DEVICES=void','--env','CUDA_DEVICE_ORDER=PCI_BUS_ID')
 $probe = "import torch, joblib, onnxruntime, sklearn; print('PyTorch:', torch.__version__); print('joblib:', joblib.__version__); print('ONNX Runtime:', onnxruntime.__version__); print('scikit-learn:', sklearn.__version__); print('CUDA available:', torch.cuda.is_available()); print('ORT providers:', onnxruntime.get_available_providers()); assert not torch.cuda.is_available(), 'CUDA must be unavailable in the CPU-only benchmark container'; assert 'CPUExecutionProvider' in onnxruntime.get_available_providers(), 'ONNX Runtime CPU provider is missing'"
 Invoke-Docker -DockerArguments ($prefix + @('--entrypoint','python',$DockerImage,'-c',$probe)) -Label 'Verify pinned Python dependencies inside Docker'
 
-Write-Host "`n[1/3] Run PyTorch CPU + ONNX FP32/INT8 CPU benchmark inside Docker..." -ForegroundColor Cyan
-Invoke-Docker -DockerArguments ($prefix + @('--entrypoint','python',$DockerImage,'scripts/model_training/benchmark.py')) -Label 'Execute CPU-only benchmark in Docker'
+Write-Host "`n[1/3] Generate the deterministic validation split and run CPU benchmarks inside Docker..." -ForegroundColor Cyan
+$benchmarkCommand = 'set -eu; rm -rf data/processed; python scripts/data/generate_dataset.py; python scripts/model_training/benchmark.py'
+Invoke-Docker -DockerArguments ($prefix + @('--entrypoint','sh',$DockerImage,'-c',$benchmarkCommand)) -Label 'Generate seed-42 data and execute CPU-only benchmark in Docker'
 
 $jsonPath = Join-Path $root 'models\benchmark_report.json'
 $mdPath = Join-Path $root 'docs/benchmarks/cpu-benchmark.md'
-# EXAM_CPU_BENCHMARK_MARKDOWN_BEFORE_EVIDENCE_GATE
-# benchmark.py emits JSON only. Generate the human-readable exam report before
+# CPU_BENCHMARK_MARKDOWN_BEFORE_EVIDENCE_GATE
+# benchmark.py emits JSON only. Generate the human-readable benchmark report before
 # the runner validates its required evidence files.
 $cpuBenchRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $cpuBenchSourceJson = Join-Path $cpuBenchRoot 'models\benchmark_report.json'
@@ -124,7 +130,8 @@ $cpuBenchMarkdown = New-Object 'System.Collections.Generic.List[string]'
 [void]$cpuBenchMarkdown.Add('Generated from `models/benchmark_report.json` by `scripts/validation/run-cpu-benchmark.ps1`.')
 [void]$cpuBenchMarkdown.Add('')
 [void]$cpuBenchMarkdown.Add(('- Repository commit: `{0}`' -f $cpuBenchCommit))
-[void]$cpuBenchMarkdown.Add(('- Benchmark timestamp: `{0}`' -f $cpuBenchTimestamp))
+[void]$cpuBenchMarkdown.Add(('- Source worktree dirty: `{0}`' -f ([string]$cpuBenchReport.git_worktree_dirty).ToLowerInvariant()))
+[void]$cpuBenchMarkdown.Add(('- Benchmark timestamp (UTC): `{0}`' -f $cpuBenchTimestamp))
 [void]$cpuBenchMarkdown.Add('')
 [void]$cpuBenchMarkdown.Add('| Metric | Value |')
 [void]$cpuBenchMarkdown.Add('|---|---|')

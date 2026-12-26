@@ -116,6 +116,28 @@ jobs:
           exit-code: "1"
           severity: "HIGH,CRITICAL"
 
+      # Local logging overlay uses this preview-only Loki image. Keep the
+      # digest pinned and scan it; do not promote the RC image to production.
+      - name: Trivy Security Gate - Local Loki Preview Runtime
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: grafana/loki@sha256:d86fe4318194800144edcce3347523be31be32b611b2218a9569f4185c47585f
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
+      - name: Trivy Security Gate - Local Fluent Bit Runtime
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: cr.fluentbit.io/fluent/fluent-bit@sha256:eea52a2acac36efb36a1c19b14adce3b739ac2fe75aaa1a2cb6947a314db4caa
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
       - name: Build Airflow runtime and validate DAG with DagBag
         run: |
           docker build \

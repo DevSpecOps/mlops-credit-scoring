@@ -2,7 +2,9 @@ import os
 import time
 import json
 import platform
+import hashlib
 import concurrent.futures
+from pathlib import Path
 from datetime import datetime, timezone
 import joblib
 import numpy as np
@@ -12,6 +14,26 @@ import onnxruntime as ort
 from onnxruntime.quantization import quantize_dynamic, QuantType
 from sklearn.metrics import roc_auc_score, f1_score, precision_score, recall_score
 from scripts.model_training.train_nn import CreditScoringNN
+
+
+PROVENANCE_FILES = (
+    "scripts/model_training/benchmark.py",
+    "scripts/model_training/train_nn.py",
+    "scripts/data/generate_dataset.py",
+    "data/processed/validation.csv",
+    "models/credit_nn.pth",
+    "models/scaler.pkl",
+    "models/model.onnx",
+    "models/model_quantized.onnx",
+)
+
+
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def measure_latency(fn, iterations: int = 200, warmup: int = 30, sync_cuda: bool = False):
@@ -132,10 +154,27 @@ def run_benchmarks(regenerate_quantized: bool = False):
     fp32_kb = round(os.path.getsize(fp32_path) / 1024, 2)
     int8_kb = round(os.path.getsize(int8_path) / 1024, 2)
 
+    missing_provenance_files = [path for path in PROVENANCE_FILES if not Path(path).is_file()]
+    if missing_provenance_files:
+        raise FileNotFoundError(
+            "Benchmark provenance inputs are missing: " + ", ".join(missing_provenance_files)
+        )
+
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "git_commit": os.getenv("GIT_COMMIT", "local-dev"),
         "git_worktree_dirty": os.getenv("GIT_WORKTREE_DIRTY", "").strip().lower() in {"1", "true", "yes"},
+        "provenance": {
+            "benchmark_harness": "scripts/model_training/benchmark.py",
+            "generated_inputs": {
+                "dataset_generator": "scripts/data/generate_dataset.py",
+                "dataset_seed": 42,
+                "dataset_shape": {"samples": 2000, "features": 20},
+                "model_checkpoint": "models/credit_nn.pth",
+                "model_checkpoint_versioned": True,
+            },
+            "sha256": {path: _sha256_file(path) for path in PROVENANCE_FILES},
+        },
         "environment": {
             "cpu": platform.processor() or platform.machine(),
             "gpu": torch.cuda.get_device_name(0) if has_cuda else "skipped (CPU-only environment)",
