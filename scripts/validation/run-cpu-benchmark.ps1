@@ -57,8 +57,9 @@ $prefix = @('run','--rm','--network','none','--mount',$mount,'--workdir','/works
 $probe = "import torch, joblib, onnxruntime, sklearn; print('PyTorch:', torch.__version__); print('joblib:', joblib.__version__); print('ONNX Runtime:', onnxruntime.__version__); print('scikit-learn:', sklearn.__version__); print('CUDA available:', torch.cuda.is_available()); print('ORT providers:', onnxruntime.get_available_providers()); assert not torch.cuda.is_available(), 'CUDA must be unavailable in the CPU-only benchmark container'; assert 'CPUExecutionProvider' in onnxruntime.get_available_providers(), 'ONNX Runtime CPU provider is missing'"
 Invoke-Docker -DockerArguments ($prefix + @('--entrypoint','python',$DockerImage,'-c',$probe)) -Label 'Verify pinned Python dependencies inside Docker'
 
-Write-Host "`n[1/3] Run PyTorch CPU + ONNX FP32/INT8 CPU benchmark inside Docker..." -ForegroundColor Cyan
-Invoke-Docker -DockerArguments ($prefix + @('--entrypoint','python',$DockerImage,'scripts/model_training/benchmark.py')) -Label 'Execute CPU-only benchmark in Docker'
+Write-Host "`n[1/3] Generate the deterministic validation split and run CPU benchmarks inside Docker..." -ForegroundColor Cyan
+$benchmarkCommand = 'set -eu; rm -rf data/processed; python scripts/data/generate_dataset.py; python scripts/model_training/benchmark.py'
+Invoke-Docker -DockerArguments ($prefix + @('--entrypoint','sh',$DockerImage,'-c',$benchmarkCommand)) -Label 'Generate seed-42 data and execute CPU-only benchmark in Docker'
 
 $jsonPath = Join-Path $root 'models\benchmark_report.json'
 $mdPath = Join-Path $root 'docs/benchmarks/cpu-benchmark.md'

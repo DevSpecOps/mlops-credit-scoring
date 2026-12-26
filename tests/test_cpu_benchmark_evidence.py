@@ -22,6 +22,7 @@ def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     expected_provenance_files = {
         "scripts/model_training/benchmark.py",
         "scripts/model_training/train_nn.py",
+        "scripts/data/generate_dataset.py",
         "data/processed/validation.csv",
         "models/credit_nn.pth",
         "models/scaler.pkl",
@@ -30,6 +31,13 @@ def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     }
     assert expected_provenance_files <= hashes.keys()
     assert all(re.fullmatch(r"[0-9a-f]{64}", str(hashes[path])) for path in expected_provenance_files)
+    generated_inputs = provenance.get("generated_inputs", {})
+    assert generated_inputs.get("dataset_generator") == "scripts/data/generate_dataset.py"
+    assert generated_inputs.get("dataset_seed") == 42
+    assert generated_inputs.get("dataset_shape") == {"samples": 2000, "features": 20}
+    assert generated_inputs.get("model_checkpoint") == "models/credit_nn.pth"
+    assert generated_inputs.get("model_checkpoint_versioned") is True
+    assert "!/models/credit_nn.pth" in (project_root / ".gitignore").read_text(encoding="utf-8")
     for relative_path in expected_provenance_files:
         actual_sha256 = hashlib.sha256((project_root / relative_path).read_bytes()).hexdigest()
         assert hashes[relative_path] == actual_sha256, (

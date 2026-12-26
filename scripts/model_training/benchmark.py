@@ -19,6 +19,7 @@ from scripts.model_training.train_nn import CreditScoringNN
 PROVENANCE_FILES = (
     "scripts/model_training/benchmark.py",
     "scripts/model_training/train_nn.py",
+    "scripts/data/generate_dataset.py",
     "data/processed/validation.csv",
     "models/credit_nn.pth",
     "models/scaler.pkl",
@@ -165,6 +166,13 @@ def run_benchmarks(regenerate_quantized: bool = False):
         "git_worktree_dirty": os.getenv("GIT_WORKTREE_DIRTY", "").strip().lower() in {"1", "true", "yes"},
         "provenance": {
             "benchmark_harness": "scripts/model_training/benchmark.py",
+            "generated_inputs": {
+                "dataset_generator": "scripts/data/generate_dataset.py",
+                "dataset_seed": 42,
+                "dataset_shape": {"samples": 2000, "features": 20},
+                "model_checkpoint": "models/credit_nn.pth",
+                "model_checkpoint_versioned": True,
+            },
             "sha256": {path: _sha256_file(path) for path in PROVENANCE_FILES},
         },
         "environment": {
