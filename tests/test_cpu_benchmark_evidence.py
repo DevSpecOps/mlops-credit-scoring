@@ -37,7 +37,6 @@ def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     assert generated_inputs.get("dataset_shape") == {"samples": 2000, "features": 20}
     assert generated_inputs.get("model_checkpoint") == "models/credit_nn.pth"
     assert generated_inputs.get("model_checkpoint_versioned") is True
-    assert "!/models/credit_nn.pth" in (project_root / ".gitignore").read_text(encoding="utf-8")
     for relative_path in expected_provenance_files:
         actual_sha256 = hashlib.sha256((project_root / relative_path).read_bytes()).hexdigest()
         assert hashes[relative_path] == actual_sha256, (

@@ -48,11 +48,13 @@ def test_end_to_end_closed_loop_v1_to_v2_and_rollback(tmp_path, monkeypatch):
     shutil.copytree(repository_root / "data" / "processed", workspace / "data" / "processed")
     (workspace / "models").mkdir(parents=True)
     (workspace / "scripts" / "model_training").mkdir(parents=True)
-    for source_name in ("benchmark.py", "train_nn.py"):
-        shutil.copy2(
-            repository_root / "scripts" / "model_training" / source_name,
-            workspace / "scripts" / "model_training" / source_name,
-        )
+    for source_name in ("benchmark.py", "train_nn.py", "generate_dataset.py"):
+        source_directory = "data" if source_name == "generate_dataset.py" else "model_training"
+        source_root = repository_root / "scripts" / source_directory
+        target_root = workspace / "scripts" / source_directory
+        target_root.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_root / source_name, target_root / source_name)
+    # The benchmark hashes its data generator as part of the reproducibility contract.
     monkeypatch.chdir(workspace)
     monkeypatch.setattr(dag_tasks, "PROJECT_ROOT", workspace)
     monkeypatch.setattr(dag_tasks, "_ensure_dvc_assets", lambda: None)

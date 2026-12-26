@@ -2,7 +2,7 @@
 
 ## Scope and safety boundary
 
-`monitoring/logging/loki-local.yaml` deploys a single-node Fluent Bit -> Loki log pipeline into the existing `monitoring` namespace. It is intentionally limited to the local `docker-desktop` Kubernetes cluster. It does not create Yandex Cloud resources and the local Fluent Bit configuration has one output only: Loki inside the cluster. The older `fluent-bit-config.yaml` cloud-oriented example remains a separate configuration; this overlay does not activate its Yandex Cloud Logging output.
+`monitoring/logging/loki-local.yaml` deploys a single-node Fluent Bit -> Loki log pipeline into the existing `monitoring` namespace. It is intentionally limited to the local `docker-desktop` Kubernetes cluster. It does not create Yandex Cloud resources and the local Fluent Bit configuration has one output only: Loki inside the cluster. The older `fluent-bit-config.yaml` cloud-oriented example remains a separate configuration; this local deployment profile does not activate its Yandex Cloud Logging output.
 
 This is a local development and integration configuration, not a production logging architecture:
 

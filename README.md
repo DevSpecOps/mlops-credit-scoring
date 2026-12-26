@@ -63,24 +63,24 @@ Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 feat
 * The metrics above are the training-evaluation values recorded in `models/metrics.json`. The FP32/INT8 comparison below is recomputed by `benchmark.py` from the current `data/processed/validation.csv` and recorded separately in `models/benchmark_report.json`.
 ### 5.3 ONNX Conversion & 5.4 INT8 Quantization
 * FP32 ONNX export validated against PyTorch (max_diff = 1.19e-07).
-* Dynamic INT8 quantization evaluated on `data/processed/validation.csv` in the clean-source CPU benchmark (2026-12-26): FP32 ROC-AUC 0.9850 vs INT8 ROC-AUC 0.9848 (`mean_abs_diff=0.0015`, `max_abs_diff=0.04979`). Artifact size: 14.39 KB -> 7.90 KB (-45.1%). INT8 CPU median latency was higher than FP32 for batch 1 (0.0141 ms vs 0.0095 ms) and batch 64 (0.0246 ms vs 0.0177 ms). The evidence supports a size reduction with essentially preserved ROC-AUC, not an INT8 CPU latency improvement.
+* Dynamic INT8 quantization evaluated on `data/processed/validation.csv` in the clean-source CPU benchmark (2026-12-26): FP32 ROC-AUC 0.9850 vs INT8 ROC-AUC 0.9848 (`mean_abs_diff=0.0015`, `max_abs_diff=0.04979`). Artifact size: 14.39 KB -> 7.90 KB (-45.1%). INT8 CPU median latency was higher than FP32 for batch 1 (0.0207 ms vs 0.0122 ms) and batch 64 (0.0309 ms vs 0.0203 ms). The evidence supports a size reduction with essentially preserved ROC-AUC, not an INT8 CPU latency improvement.
 ### 5.5 Benchmark Results (models/benchmark_report.json)
 
 The required benchmark is CPU-only and reproducible in the CPU Docker test runner: PyTorch CPU, ONNX FP32 CPU and ONNX INT8 CPU are measured at batch sizes 1, 16, 64 and 256. CUDA is optional supplementary evidence and is never required for a mentor or CI runner. Use scripts/validation/run-cpu-benchmark.ps1 for the portable CPU report; scripts/validation/run-gpu-benchmark.ps1 is optional on CUDA-capable hosts only.
-Re-benchmarked on 2026-12-26 in the CPU-only Docker Test Runner (Python 3.11.18, PyTorch 2.10.0+cpu, ONNX Runtime 1.32.0), with 30 warmup iterations and 200 timed runs per batch size, seed=42, using `data/processed/validation.csv`. The report records the exact source commit, `git_worktree_dirty=false`, the seed-42 dataset generator and its 2,000 x 20 output, and SHA-256 fingerprints of the benchmark harness, model training source, dataset generator/output, versioned PyTorch checkpoint, scaler, and FP32/INT8 ONNX artifacts:
+Re-benchmarked on 2026-12-26 in the CPU-only Docker Test Runner (Python 3.11.18, PyTorch 2.10.0+cpu, ONNX Runtime 1.32.0), with 30 warmup iterations and 200 timed runs per batch size, seed=42, using `data/processed/validation.csv`. The report records source commit `d2579380fde19c9272f0092722a16f0edc729a3c`, `git_worktree_dirty=false`, the seed-42 dataset generator and its 2,000 x 20 output, and SHA-256 fingerprints of the benchmark harness, model training source, dataset generator/output, versioned PyTorch checkpoint, scaler, and FP32/INT8 ONNX artifacts:
 
 | Runtime / Execution Mode | Batch 1 Median | Batch 64 Median | Artifact Size | Concurrency (8 Threads, Batch 32) |
 | :--- | :---: | :---: | :---: | :---: |
-| PyTorch CPU (FP32) | 0.0506 ms | 0.0643 ms | - | - |
+| PyTorch CPU (FP32) | 0.0518 ms | 0.0724 ms | - | - |
 | PyTorch CUDA (GPU) | skipped (CPU-only environment) | skipped | - | - |
-| ONNX Runtime CPU (FP32) | 0.0095 ms | 0.0177 ms | 14.39 KB | - |
-| ONNX Runtime CPU (INT8) | 0.0141 ms | 0.0246 ms | 7.90 KB (-45.1%) | 340286.6 samples/sec* |
+| ONNX Runtime CPU (FP32) | 0.0122 ms | 0.0203 ms | 14.39 KB | - |
+| ONNX Runtime CPU (INT8) | 0.0207 ms | 0.0309 ms | 7.90 KB (-45.1%) | 312251.7 samples/sec* |
 
 * The 8-thread throughput is an in-process ONNX Runtime microbenchmark (200 requests x batch size 32). It is not end-to-end FastAPI/API throughput or a production capacity measurement. CUDA inference was not measured because this benchmark environment had no CUDA GPU. INT8 median latency was higher than FP32 at both displayed batch sizes; quantization is retained for artifact-size reduction, not claimed CPU speedup. Full percentiles, concurrency runs, environment and per-file hashes are in [`docs/benchmarks/cpu-benchmark.md`](docs/benchmarks/cpu-benchmark.md) and [`docs/benchmarks/cpu-benchmark.json`](docs/benchmarks/cpu-benchmark.json).
 
 ## 6. Cloud Infrastructure (Terraform)
 
-The exam acceptance scope requires deploy-ready Infrastructure as Code, not a paid Managed Kubernetes cluster or a live `terraform apply`. Staging and production Terraform configurations are modular and validated with `fmt`, `init -backend=false`, `validate`, and Trivy. No paid cloud resources were created; Docker Desktop Kubernetes is the verified runtime environment, while the Terraform code describes the separately provisionable Yandex Cloud deployment.
+The infrastructure delivery model is deploy-ready Infrastructure as Code; it does not require a paid Managed Kubernetes cluster or a live `terraform apply` during local validation. Staging and production Terraform configurations are modular and validated with `fmt`, `init -backend=false`, `validate`, and Trivy. No paid cloud resources were created; Docker Desktop Kubernetes is the verified runtime environment, while the Terraform code describes the separately provisionable Yandex Cloud deployment.
 * Modules cover network, storage, Kubernetes and monitoring; the Kubernetes module defines Yandex Cloud Managed Kubernetes v1.35 (REGULAR channel) with autoscaling CPU and optional GPU node pools.
 * Dedicated S3 state bucket (`credit-scoring-tfstate-remote`), KMS-encrypted private ML bucket, least-privilege IAM/service accounts and K8s NetworkPolicy.
 

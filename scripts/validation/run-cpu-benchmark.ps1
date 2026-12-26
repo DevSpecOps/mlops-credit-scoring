@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ProjectRoot = 'D:\session\sem3\autoDelivery\exam\mlops-credit-scoring',
+    [string]$ProjectRoot = (Join-Path $PSScriptRoot '..\..'),
     [string]$DockerImage = 'credit-scoring-test:local-validation',
     [string]$ExpectedBranch = 'main'
 )
@@ -63,8 +63,8 @@ Invoke-Docker -DockerArguments ($prefix + @('--entrypoint','sh',$DockerImage,'-c
 
 $jsonPath = Join-Path $root 'models\benchmark_report.json'
 $mdPath = Join-Path $root 'docs/benchmarks/cpu-benchmark.md'
-# EXAM_CPU_BENCHMARK_MARKDOWN_BEFORE_EVIDENCE_GATE
-# benchmark.py emits JSON only. Generate the human-readable exam report before
+# CPU_BENCHMARK_MARKDOWN_BEFORE_EVIDENCE_GATE
+# benchmark.py emits JSON only. Generate the human-readable benchmark report before
 # the runner validates its required evidence files.
 $cpuBenchRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $cpuBenchSourceJson = Join-Path $cpuBenchRoot 'models\benchmark_report.json'
