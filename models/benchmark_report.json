@@ -1,14 +1,26 @@
 {
-  "timestamp": "2026-12-25T13:14:34.681478+00:00",
-  "git_commit": "7f4272e1345d444201a44f297097b6036f8b1084",
-  "git_worktree_dirty": true,
+  "timestamp": "2026-12-26T18:27:22.706750+00:00",
+  "git_commit": "65501766281f4a35ad08ab7a480fb5ab379a35b2",
+  "git_worktree_dirty": false,
+  "provenance": {
+    "benchmark_harness": "scripts/model_training/benchmark.py",
+    "sha256": {
+      "scripts/model_training/benchmark.py": "229de1aba73a80d447d42dd020edf801b1c34236c87fd2a9753b1ea7ebefe71d",
+      "scripts/model_training/train_nn.py": "3bbf5f55cb7417c8985782a8b362e670fc2119613dc4ba5fdc085a1340a14d03",
+      "data/processed/validation.csv": "e0223a0f955565da45138ac7e4331395c768a78f1f7ee58a5e1207b060133097",
+      "models/credit_nn.pth": "85d1912680da3279b73bd271a33a525e2543715e6f5d45bd4d4c0c806677a814",
+      "models/scaler.pkl": "5bfc6cbb0f3ac624f9432a5da805ec8c03a5d269e8948ce536bd21ae473b3014",
+      "models/model.onnx": "3194e22b90ed92717e0b721303054023165350988e3b86573d6c3cae95823fd2",
+      "models/model_quantized.onnx": "69e39292815ef4caeb45e8dc895ec20ab13b034149f8f3c5b999542447a23176"
+    }
+  },
   "environment": {
     "cpu": "x86_64",
-    "gpu": "NVIDIA GeForce RTX 3060",
-    "cuda_available": true,
-    "cuda_runtime_version": "13.0",
-    "python_version": "3.12.3",
-    "torch_version": "2.10.0+cu130",
+    "gpu": "skipped (CPU-only environment)",
+    "cuda_available": false,
+    "cuda_runtime_version": null,
+    "python_version": "3.11.18",
+    "torch_version": "2.10.0+cpu",
     "onnxruntime_version": "1.32.0",
     "onnx_gpu_provider_available": false
   },
@@ -53,78 +65,66 @@
   "latency_by_batch_size": {
     "batch_1": {
       "pytorch_cpu": {
-        "median_ms": 0.0292,
-        "p95_ms": 0.069
+        "median_ms": 0.0506,
+        "p95_ms": 0.1235
       },
-      "pytorch_cuda": {
-        "median_ms": 0.2537,
-        "p95_ms": 0.5597
-      },
-      "pytorch_cuda_status": "measured",
+      "pytorch_cuda": null,
+      "pytorch_cuda_status": "skipped (no CUDA GPU)",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0071,
-        "p95_ms": 0.017
+        "median_ms": 0.0095,
+        "p95_ms": 0.0285
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0102,
-        "p95_ms": 0.0301
+        "median_ms": 0.0141,
+        "p95_ms": 0.0215
       }
     },
     "batch_16": {
       "pytorch_cpu": {
-        "median_ms": 0.062,
-        "p95_ms": 0.2118
+        "median_ms": 0.0605,
+        "p95_ms": 0.373
       },
-      "pytorch_cuda": {
-        "median_ms": 0.2162,
-        "p95_ms": 0.455
-      },
-      "pytorch_cuda_status": "measured",
+      "pytorch_cuda": null,
+      "pytorch_cuda_status": "skipped (no CUDA GPU)",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0077,
-        "p95_ms": 0.0082
+        "median_ms": 0.0083,
+        "p95_ms": 0.0177
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0119,
-        "p95_ms": 0.0287
+        "median_ms": 0.0187,
+        "p95_ms": 0.0252
       }
     },
     "batch_64": {
       "pytorch_cpu": {
-        "median_ms": 0.067,
-        "p95_ms": 0.2184
+        "median_ms": 0.0643,
+        "p95_ms": 0.1122
       },
-      "pytorch_cuda": {
-        "median_ms": 0.3221,
-        "p95_ms": 0.5562
-      },
-      "pytorch_cuda_status": "measured",
+      "pytorch_cuda": null,
+      "pytorch_cuda_status": "skipped (no CUDA GPU)",
       "onnx_fp32_cpu": {
-        "median_ms": 0.013,
-        "p95_ms": 0.0296
+        "median_ms": 0.0177,
+        "p95_ms": 0.027
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0244,
-        "p95_ms": 0.0354
+        "median_ms": 0.0246,
+        "p95_ms": 0.0449
       }
     },
     "batch_256": {
       "pytorch_cpu": {
-        "median_ms": 0.087,
-        "p95_ms": 0.3448
+        "median_ms": 0.0835,
+        "p95_ms": 0.2983
       },
-      "pytorch_cuda": {
-        "median_ms": 0.2533,
-        "p95_ms": 0.4038
-      },
-      "pytorch_cuda_status": "measured",
+      "pytorch_cuda": null,
+      "pytorch_cuda_status": "skipped (no CUDA GPU)",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0311,
-        "p95_ms": 0.0425
+        "median_ms": 0.0409,
+        "p95_ms": 0.099
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0592,
-        "p95_ms": 0.0771
+        "median_ms": 0.0612,
+        "p95_ms": 0.1915
       }
     }
   },
@@ -132,20 +132,20 @@
     "threads_1": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0161,
-      "throughput_samples_per_sec": 397717.3
+      "total_time_sec": 0.016,
+      "throughput_samples_per_sec": 400301.2
     },
     "threads_4": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0289,
-      "throughput_samples_per_sec": 221523.1
+      "total_time_sec": 0.0188,
+      "throughput_samples_per_sec": 339618.4
     },
     "threads_8": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0322,
-      "throughput_samples_per_sec": 198913.0
+      "total_time_sec": 0.0188,
+      "throughput_samples_per_sec": 340286.6
     }
   }
 }

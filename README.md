@@ -53,7 +53,7 @@ flowchart LR
 * infrastructure/ - Modular Terraform (network, kubernetes v1.35, storage KMS, monitoring) for staging & production
 * monitoring/ - Prometheus scrape configs and alert rules, K8s RBAC, Grafana operational dashboard, reproducible evidence exporter, Fluent Bit, Evidently DataDriftPreset and supervised SciPy drift runtime
 * scripts/ - Dataset & drift scenario generators, PyTorch/ONNX training, CPU-first benchmark with optional CUDA measurements, S3 packager, registry & Airflow DAG
-* tests/ - 31 automated Pytest tests (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E, Orchestration Runtime)
+* tests/ - 32 automated Pytest tests (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E, Orchestration Runtime, Logging Security Manifests)
 ## 5. Model Development & Optimization
 ### 5.1 Dataset
 Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 features) generated via scripts/data/generate_dataset.py and tracked via dvc.yaml.
@@ -63,26 +63,26 @@ Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 feat
 * The metrics above are the training-evaluation values recorded in `models/metrics.json`. The FP32/INT8 comparison below is recomputed by `benchmark.py` from the current `data/processed/validation.csv` and recorded separately in `models/benchmark_report.json`.
 ### 5.3 ONNX Conversion & 5.4 INT8 Quantization
 * FP32 ONNX export validated against PyTorch (max_diff = 1.19e-07).
-* Dynamic INT8 quantization evaluated on data/processed/validation.csv during the 2026-12-19 CPU benchmark: FP32 ROC-AUC 0.9850 vs INT8 ROC-AUC 0.9848 (mean_abs_diff = 0.0015). Artifact size: 14.39 KB -> 7.90 KB (-45.1%). INT8 CPU median latency was higher for batch 1 (0.0150 ms vs 0.0097 ms FP32) and lower for batch 64 (0.0185 ms vs 0.0188 ms FP32). These single-run microbenchmark results do not establish a consistent CPU latency benefit.
+* Dynamic INT8 quantization evaluated on `data/processed/validation.csv` in the clean-source CPU benchmark (2026-12-26): FP32 ROC-AUC 0.9850 vs INT8 ROC-AUC 0.9848 (`mean_abs_diff=0.0015`, `max_abs_diff=0.04979`). Artifact size: 14.39 KB -> 7.90 KB (-45.1%). INT8 CPU median latency was higher than FP32 for batch 1 (0.0141 ms vs 0.0095 ms) and batch 64 (0.0246 ms vs 0.0177 ms). The evidence supports a size reduction with essentially preserved ROC-AUC, not an INT8 CPU latency improvement.
 ### 5.5 Benchmark Results (models/benchmark_report.json)
 
 The required benchmark is CPU-only and reproducible in the CPU Docker test runner: PyTorch CPU, ONNX FP32 CPU and ONNX INT8 CPU are measured at batch sizes 1, 16, 64 and 256. CUDA is optional supplementary evidence and is never required for a mentor or CI runner. Use scripts/validation/run-cpu-benchmark.ps1 for the portable CPU report; scripts/validation/run-gpu-benchmark.ps1 is optional on CUDA-capable hosts only.
-Re-benchmarked on 2026-12-19 in the CPU-only Docker Test Runner (Python 3.11.18, PyTorch 2.10.0+cpu, ONNX Runtime 1.32.0), with 30 warmup iterations and 200 timed runs per batch size, seed=42, using data/processed/validation.csv:
+Re-benchmarked on 2026-12-26 in the CPU-only Docker Test Runner (Python 3.11.18, PyTorch 2.10.0+cpu, ONNX Runtime 1.32.0), with 30 warmup iterations and 200 timed runs per batch size, seed=42, using `data/processed/validation.csv`. The report records the exact source commit (`65501766281f4a35ad08ab7a480fb5ab379a35b2`), `git_worktree_dirty=false`, and SHA-256 fingerprints of the benchmark harness, model training source, validation dataset, scaler, PyTorch checkpoint, and FP32/INT8 ONNX artifacts:
 
 | Runtime / Execution Mode | Batch 1 Median | Batch 64 Median | Artifact Size | Concurrency (8 Threads, Batch 32) |
 | :--- | :---: | :---: | :---: | :---: |
-| PyTorch CPU (FP32) | 0.0458 ms | 0.0669 ms | - | - |
+| PyTorch CPU (FP32) | 0.0506 ms | 0.0643 ms | - | - |
 | PyTorch CUDA (GPU) | skipped (CPU-only environment) | skipped | - | - |
-| ONNX Runtime CPU (FP32) | 0.0097 ms | 0.0188 ms | 14.39 KB | - |
-| ONNX Runtime CPU (INT8) | 0.0150 ms | 0.0185 ms | 7.90 KB (-45.1%) | 252963.6 samples/sec* |
+| ONNX Runtime CPU (FP32) | 0.0095 ms | 0.0177 ms | 14.39 KB | - |
+| ONNX Runtime CPU (INT8) | 0.0141 ms | 0.0246 ms | 7.90 KB (-45.1%) | 340286.6 samples/sec* |
 
-* The 8-thread throughput is an in-process ONNX Runtime microbenchmark (200 requests x batch size 32). It is not end-to-end FastAPI/API throughput or a production capacity measurement. CUDA inference was not measured because this benchmark environment had no CUDA GPU.
+* The 8-thread throughput is an in-process ONNX Runtime microbenchmark (200 requests x batch size 32). It is not end-to-end FastAPI/API throughput or a production capacity measurement. CUDA inference was not measured because this benchmark environment had no CUDA GPU. INT8 median latency was higher than FP32 at both displayed batch sizes; quantization is retained for artifact-size reduction, not claimed CPU speedup. Full percentiles, concurrency runs, environment and per-file hashes are in [`docs/benchmarks/cpu-benchmark.md`](docs/benchmarks/cpu-benchmark.md) and [`docs/benchmarks/cpu-benchmark.json`](docs/benchmarks/cpu-benchmark.json).
 
 ## 6. Cloud Infrastructure (Terraform)
 
-Terraform staging/production configurations are validated with fmt/init/validate and Trivy. A paid Yandex Cloud Managed Kubernetes deployment was not provisioned and `terraform apply` was not executed in this local release; the Docker Desktop Kubernetes cluster is the verified runtime environment. The Terraform configuration describes the intended cloud deployment but is not presented as a live cloud cluster.
-* Yandex Cloud Managed Kubernetes v1.35 (REGULAR channel), autoscaling CPU & GPU node pools.
-* Dedicated S3 state bucket (credit-scoring-tfstate-remote), KMS-encrypted private ML bucket, least-privilege IAM roles, and K8s NetworkPolicy.
+The exam acceptance scope requires deploy-ready Infrastructure as Code, not a paid Managed Kubernetes cluster or a live `terraform apply`. Staging and production Terraform configurations are modular and validated with `fmt`, `init -backend=false`, `validate`, and Trivy. No paid cloud resources were created; Docker Desktop Kubernetes is the verified runtime environment, while the Terraform code describes the separately provisionable Yandex Cloud deployment.
+* Modules cover network, storage, Kubernetes and monitoring; the Kubernetes module defines Yandex Cloud Managed Kubernetes v1.35 (REGULAR channel) with autoscaling CPU and optional GPU node pools.
+* Dedicated S3 state bucket (`credit-scoring-tfstate-remote`), KMS-encrypted private ML bucket, least-privilege IAM/service accounts and K8s NetworkPolicy.
 
 ## 7. Containerization & Kubernetes
 * Independent, multi-stage, digest-pinned Wolfi-based production images for Frontend UI, Backend API, and DVC-enabled Trainer. All three run as non-root UID/GID 10001.
@@ -99,7 +99,7 @@ Terraform staging/production configurations are validated with fmt/init/validate
 ## 9. Observability
 * Prometheus scrapes /metrics (A/B counters, latency, credit_scoring_validation_roc_auc), node-exporter, and kube-state-metrics (validated with promtool).
 * Grafana dashboard with live operational panels for API latency/throughput, A/B model traffic, infrastructure, model quality, Kubernetes and alerts, plus explicitly labeled Stage 6/7 evidence snapshots. Snapshot panels do not rerun the underlying experiments when Grafana refreshes.
-* Fluent Bit DaemonSet with K8s RBAC and PII scrubbing forwards logs to Loki and Yandex Cloud Logging.
+* Local centralized logging is deployed and verified on Docker Desktop Kubernetes: Fluent Bit `5.2.2` tails container logs, enriches Kubernetes metadata, removes common credential fields and forwards to Loki. A LogQL query filtered by the `namespace="default"` stream label and returned live API `/health` records; pod, container and node identifiers are retained as structured metadata. This is a local acceptance overlay only: Loki uses a pinned `4.0.0-rc.7` preview image because the then-current stable `3.7.11` image failed the HIGH/CRITICAL Trivy gate; Loki storage is ephemeral `emptyDir` (1 GiB), with seven-day retention configuration. It is not production storage or a stable production image. See [`docs/observability/local-centralized-logging.md`](docs/observability/local-centralized-logging.md). The separate Yandex Cloud Logging output in the legacy cloud config is not enabled by this local overlay and was not tested.
 
 
 ### Reproducible live observability run

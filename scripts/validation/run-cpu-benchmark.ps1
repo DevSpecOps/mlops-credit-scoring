@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$ProjectRoot = 'D:\session\sem3\autoDelivery\exam\mlops-credit-scoring',
     [string]$DockerImage = 'credit-scoring-test:local-validation',
@@ -129,7 +129,8 @@ $cpuBenchMarkdown = New-Object 'System.Collections.Generic.List[string]'
 [void]$cpuBenchMarkdown.Add('Generated from `models/benchmark_report.json` by `scripts/validation/run-cpu-benchmark.ps1`.')
 [void]$cpuBenchMarkdown.Add('')
 [void]$cpuBenchMarkdown.Add(('- Repository commit: `{0}`' -f $cpuBenchCommit))
-[void]$cpuBenchMarkdown.Add(('- Benchmark timestamp: `{0}`' -f $cpuBenchTimestamp))
+[void]$cpuBenchMarkdown.Add(('- Source worktree dirty: `{0}`' -f ([string]$cpuBenchReport.git_worktree_dirty).ToLowerInvariant()))
+[void]$cpuBenchMarkdown.Add(('- Benchmark timestamp (UTC): `{0}`' -f $cpuBenchTimestamp))
 [void]$cpuBenchMarkdown.Add('')
 [void]$cpuBenchMarkdown.Add('| Metric | Value |')
 [void]$cpuBenchMarkdown.Add('|---|---|')

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -29,6 +30,12 @@ def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     }
     assert expected_provenance_files <= hashes.keys()
     assert all(re.fullmatch(r"[0-9a-f]{64}", str(hashes[path])) for path in expected_provenance_files)
+    for relative_path in expected_provenance_files:
+        actual_sha256 = hashlib.sha256((project_root / relative_path).read_bytes()).hexdigest()
+        assert hashes[relative_path] == actual_sha256, (
+            f"Benchmark input provenance mismatch for {relative_path}: "
+            f"{hashes[relative_path]} != {actual_sha256}. Regenerate the benchmark evidence."
+        )
     providers = report.get("onnx_execution_providers", {})
     assert "CPUExecutionProvider" in providers.get("fp32", [])
     assert "CPUExecutionProvider" in providers.get("int8", [])

@@ -1,5 +1,7 @@
 import os
 import hashlib
+import shutil
+from pathlib import Path
 from fastapi.testclient import TestClient
 import api.app as api_module
 import scripts.orchestration.dag_tasks as dag_tasks
@@ -36,9 +38,31 @@ def simulate_k8s_init_container(artifact_uri: str, expected_sha256: str, shared_
 
 
 def test_end_to_end_closed_loop_v1_to_v2_and_rollback(tmp_path, monkeypatch):
-    # This E2E test uses local artifacts and a temporary registry.
+    # Run the complete model lifecycle in a disposable workspace. Training,
+    # ONNX export and quantization write into ./models; keeping those outputs
+    # out of the checkout protects the committed benchmark provenance files
+    # and makes this test independent of collection order.
     # DVC synchronization is tested separately as an Airflow runtime concern.
+    repository_root = Path(__file__).resolve().parents[1]
+    workspace = tmp_path / "workspace"
+    shutil.copytree(repository_root / "data" / "processed", workspace / "data" / "processed")
+    (workspace / "models").mkdir(parents=True)
+    (workspace / "scripts" / "model_training").mkdir(parents=True)
+    for source_name in ("benchmark.py", "train_nn.py"):
+        shutil.copy2(
+            repository_root / "scripts" / "model_training" / source_name,
+            workspace / "scripts" / "model_training" / source_name,
+        )
+    monkeypatch.chdir(workspace)
+    monkeypatch.setattr(dag_tasks, "PROJECT_ROOT", workspace)
     monkeypatch.setattr(dag_tasks, "_ensure_dvc_assets", lambda: None)
+    monkeypatch.setenv("S3_STORAGE_MODE", "local")
+    monkeypatch.setenv("MLOPS_ENVIRONMENT", "local")
+    for credential_name in (
+        "S3_ACCESS_KEY", "S3_SECRET_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"
+    ):
+        monkeypatch.delenv(credential_name, raising=False)
+
     reg_path = str(tmp_path / "registry.json")
     shared_models_dir = str(tmp_path / "shared_models")
 
