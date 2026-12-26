@@ -20,6 +20,7 @@ def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     hashes = provenance.get("sha256", {})
     expected_provenance_files = {
         "scripts/model_training/benchmark.py",
+        "scripts/model_training/train_nn.py",
         "data/processed/validation.csv",
         "models/credit_nn.pth",
         "models/scaler.pkl",

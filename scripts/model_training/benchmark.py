@@ -18,6 +18,7 @@ from scripts.model_training.train_nn import CreditScoringNN
 
 PROVENANCE_FILES = (
     "scripts/model_training/benchmark.py",
+    "scripts/model_training/train_nn.py",
     "data/processed/validation.csv",
     "models/credit_nn.pth",
     "models/scaler.pkl",
