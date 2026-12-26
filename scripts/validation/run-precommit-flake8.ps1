@@ -85,14 +85,49 @@ try {
             ) -Label 'Build Docker lint environment'
         }
 
-        $mount = "type=bind,source=$tempRoot,target=/workspace,readonly"
+        # Do not bind-mount the host temporary directory: with Docker Desktop
+        # the Git/sandbox path may not exist on the daemon host. Stream only the
+        # staged lint targets into an isolated container via `docker cp` instead.
+        $containerName = "mlops-precommit-$([guid]::NewGuid().ToString('N'))"
         Invoke-Docker -Arguments @(
-            'run', '--rm', '--network', 'none',
-            '--mount', $mount, '--workdir', '/workspace',
-            $DockerImage, 'flake8',
-            'api/', 'scripts/', 'tests/', 'monitoring/',
-            '--max-line-length=120', '--ignore=E501,W503'
-        ) -Label 'Flake8 / PEP 8 on staged commit snapshot'
+            'create', '--name', $containerName, '--network', 'none',
+            '--entrypoint', '/bin/sh', $DockerImage,
+            '-c', 'while true; do sleep 30; done'
+        ) -Label 'Create isolated staged-tree lint container'
+
+        try {
+            Invoke-Docker -Arguments @('start', $containerName) -Label 'Start isolated lint container'
+            Invoke-Docker -Arguments @(
+                'exec', '--user', '0:0', $containerName,
+                'sh', '-c', 'rm -rf /workspace/api /workspace/scripts /workspace/tests /workspace/monitoring && mkdir -p /workspace'
+            ) -Label 'Prepare clean lint workspace'
+
+            foreach ($directory in @('api', 'scripts', 'tests', 'monitoring')) {
+                $source = Join-Path $tempRoot $directory
+                if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+                    throw "Staged lint directory is missing: $directory"
+                }
+                Invoke-Docker -Arguments @('cp', $source, ("{0}:/workspace" -f $containerName)) `
+                    -Label "Copy staged $directory snapshot"
+            }
+
+            foreach ($configName in @('.flake8', 'setup.cfg', 'tox.ini', 'pyproject.toml')) {
+                $configPath = Join-Path $tempRoot $configName
+                if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+                    Invoke-Docker -Arguments @('cp', $configPath, ("{0}:/workspace" -f $containerName)) `
+                        -Label "Copy staged lint configuration $configName"
+                }
+            }
+
+            Invoke-Docker -Arguments @(
+                'exec', '--user', '10001:10001', $containerName,
+                'flake8', 'api/', 'scripts/', 'tests/', 'monitoring/',
+                '--max-line-length=120', '--ignore=E501,W503'
+            ) -Label 'Flake8 / PEP 8 on staged commit snapshot'
+        }
+        finally {
+            & $docker.Source rm --force $containerName *> $null
+        }
 
         Write-Host '[PASS] Flake8 / PEP 8 passed. Commit may proceed.' -ForegroundColor Green
     }

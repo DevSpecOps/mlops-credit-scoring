@@ -1,7 +1,8 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$ProjectRoot = 'D:\session\sem3\autoDelivery\exam\mlops-credit-scoring',
-    [string]$DockerImage = 'credit-scoring-test:local-validation'
+    [string]$DockerImage = 'credit-scoring-test:local-validation',
+    [string]$ExpectedBranch = 'main'
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -23,7 +24,7 @@ $rootOutput = & git -C $requestedRoot rev-parse --show-toplevel 2>$null
 if ($LASTEXITCODE -ne 0 -or -not $rootOutput) { throw "Not a Git repository: $requestedRoot" }
 $root = [IO.Path]::GetFullPath(($rootOutput | Out-String).Trim())
 Set-Location -LiteralPath $root
-if ((& git branch --show-current | Out-String).Trim() -ne 'main') { throw 'Expected Git branch main.' }
+if ((& git branch --show-current | Out-String).Trim() -ne $ExpectedBranch) { throw "Expected Git branch '$ExpectedBranch'." }
 if ((& git remote get-url origin | Out-String).Trim() -ne 'https://github.com/DevSpecOps/mlops-credit-scoring.git') { throw 'Unexpected Git origin.' }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker CLI not found. Start Docker Desktop.' }
 
@@ -45,7 +46,11 @@ $commit = (& git -C $root rev-parse HEAD | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Could not resolve exact 40-character benchmark commit.' }
 $workingTreeStatus = @(& git -C $root status --porcelain --untracked-files=all)
 if ($LASTEXITCODE -ne 0) { throw 'Could not determine benchmark working-tree state.' }
-$workingTreeDirty = if ($workingTreeStatus.Count -gt 0) { 'true' } else { 'false' }
+if ($workingTreeStatus.Count -gt 0) {
+    $dirtySummary = $workingTreeStatus -join "`n"
+    throw "Benchmark requires a clean working tree. Commit or remove these changes first:`n$dirtySummary"
+}
+$workingTreeDirty = 'false'
 $prefix = @('run','--rm','--network','none','--mount',$mount,'--workdir','/workspace',
     '--env',"GIT_COMMIT=$commit",'--env',"GIT_WORKTREE_DIRTY=$workingTreeDirty",
     '--env','CUDA_VISIBLE_DEVICES=','--env','NVIDIA_VISIBLE_DEVICES=void','--env','CUDA_DEVICE_ORDER=PCI_BUS_ID')

@@ -12,6 +12,22 @@ def test_committed_cpu_benchmark_evidence_is_real_and_complete():
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert re.fullmatch(r"[0-9a-f]{40}", str(report.get("git_commit", "")).lower())
     assert isinstance(report.get("git_worktree_dirty"), bool)
+    assert report["git_worktree_dirty"] is False, (
+        "Committed benchmark evidence must come from a clean source tree. "
+        "Regenerate it from a clean commit."
+    )
+    provenance = report.get("provenance", {})
+    hashes = provenance.get("sha256", {})
+    expected_provenance_files = {
+        "scripts/model_training/benchmark.py",
+        "data/processed/validation.csv",
+        "models/credit_nn.pth",
+        "models/scaler.pkl",
+        "models/model.onnx",
+        "models/model_quantized.onnx",
+    }
+    assert expected_provenance_files <= hashes.keys()
+    assert all(re.fullmatch(r"[0-9a-f]{64}", str(hashes[path])) for path in expected_provenance_files)
     providers = report.get("onnx_execution_providers", {})
     assert "CPUExecutionProvider" in providers.get("fp32", [])
     assert "CPUExecutionProvider" in providers.get("int8", [])
