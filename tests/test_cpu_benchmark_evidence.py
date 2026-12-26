@@ -1,0 +1,35 @@
+import json
+import re
+from pathlib import Path
+
+
+def test_committed_cpu_benchmark_evidence_is_real_and_complete():
+    project_root = Path(__file__).resolve().parents[1]
+    # Runtime benchmark reports are mutable and may be rewritten by earlier tests.
+    # Validate the immutable, committed CPU evidence snapshot instead.
+    report_path = project_root / "docs" / "benchmarks" / "cpu-benchmark.json"
+    assert report_path.is_file()
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert re.fullmatch(r"[0-9a-f]{40}", str(report.get("git_commit", "")).lower())
+    assert isinstance(report.get("git_worktree_dirty"), bool)
+    providers = report.get("onnx_execution_providers", {})
+    assert "CPUExecutionProvider" in providers.get("fp32", [])
+    assert "CPUExecutionProvider" in providers.get("int8", [])
+    batches = report["latency_by_batch_size"]
+
+    for batch_name in ("batch_1", "batch_16", "batch_64", "batch_256"):
+        batch = batches[batch_name]
+        for runtime in ("pytorch_cpu", "onnx_fp32_cpu", "onnx_int8_cpu"):
+            measurement = batch[runtime]
+            assert measurement["median_ms"] > 0
+            assert measurement["p95_ms"] > 0
+
+    # CUDA is supplemental: a CPU-only mentor machine must still pass.
+    environment = report.get("environment", {})
+    if environment.get("cuda_available") is True:
+        assert environment.get("gpu") and "skipped" not in environment["gpu"].lower()
+        for batch in batches.values():
+            assert batch.get("pytorch_cuda_status") == "measured"
+            assert batch.get("pytorch_cuda") is not None
+    else:
+        assert "skipped" in str(environment.get("gpu", "skipped (CPU-only environment)")).lower()

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+HOOK_PS1="$(cygpath -w "$REPO_ROOT/scripts/validation/run-precommit-flake8.ps1")"
+
+if command -v powershell.exe >/dev/null 2>&1; then
+    PS_EXE="$(command -v powershell.exe)"
+elif command -v powershell >/dev/null 2>&1; then
+    PS_EXE="$(command -v powershell)"
+else
+    echo "[FAIL] Windows PowerShell is required for the Docker Flake8 pre-commit hook." >&2
+    exit 1
+fi
+
+exec "$PS_EXE" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$HOOK_PS1"

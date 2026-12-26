@@ -13,7 +13,8 @@ USER root
 RUN apt-get update && \
     apt-get install -y --no-install-recommends --only-upgrade \
         linux-libc-dev \
-        passwd && \
+        passwd \
+        sudo && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 USER airflow
@@ -28,7 +29,8 @@ RUN pip install --no-cache-dir \
     "apache-airflow-providers-standard==${STANDARD_PROVIDER_VERSION}" \
     -r /tmp/requirements-airflow.txt && \
     python -m pip uninstall -y apache-airflow-providers-google ray && \
-    python -m pip check
+    python -m pip check && \
+    python -c "import pandas, evidently; from evidently import Report; from evidently.presets import DataDriftPreset; assert pandas.__version__ == '3.0.6'; print('Airflow analytics imports OK; pandas:', pandas.__version__, 'Evidently:', evidently.__version__)"
 
 # Airflow 3.x images include Git; keep the project tree writable by airflow.
 WORKDIR /opt/airflow/project

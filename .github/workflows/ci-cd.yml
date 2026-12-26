@@ -11,6 +11,7 @@ env:
   API_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-api
   FRONTEND_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-frontend
   TRAINER_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-trainer
+  AIRFLOW_IMAGE: devspecops/mlops-credit-scoring/credit-scoring-airflow
 
 jobs:
   test-and-validate:
@@ -115,6 +116,30 @@ jobs:
           exit-code: "1"
           severity: "HIGH,CRITICAL"
 
+      - name: Build Airflow runtime and validate DAG with DagBag
+        run: |
+          docker build \
+            --file deployment/docker/Dockerfile.airflow \
+            --tag credit-scoring-airflow:ci \
+            --tag ${{ env.REGISTRY }}/${{ env.AIRFLOW_IMAGE }}:${{ github.sha }} \
+            --tag ${{ env.REGISTRY }}/${{ env.AIRFLOW_IMAGE }}:latest \
+            .
+          docker run --rm \
+            --env AIRFLOW_HOME=/opt/airflow \
+            --env AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/scripts/orchestration \
+            --entrypoint python \
+            credit-scoring-airflow:ci \
+            /opt/airflow/project/scripts/validation/validate_airflow_dag.py
+      - name: Trivy Security Gate - Airflow Orchestration Runtime
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: credit-scoring-airflow:ci
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+          trivyignores: ".trivyignore.yaml"
       - name: Build Backend API & Frontend UI images
         run: |
           docker build \
@@ -191,6 +216,8 @@ jobs:
         run: |
           docker push ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:${{ github.sha }}
           docker push ${{ env.REGISTRY }}/${{ env.TRAINER_IMAGE }}:latest
+          docker push ${{ env.REGISTRY }}/${{ env.AIRFLOW_IMAGE }}:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.AIRFLOW_IMAGE }}:latest
 
   deploy-staging:
     runs-on: ubuntu-latest

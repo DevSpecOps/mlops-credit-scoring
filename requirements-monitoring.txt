@@ -5,5 +5,5 @@ joblib==1.3.2
 onnx==1.21.0
 onnxruntime==1.32.0
 skl2onnx==1.16.0
-evidently==0.4.11
+evidently==0.7.23
 dvc[s3]==3.28.0

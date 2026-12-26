@@ -34,15 +34,19 @@ def measure_latency(fn, iterations: int = 200, warmup: int = 30, sync_cuda: bool
     }
 
 
-def run_benchmarks():
+def run_benchmarks(regenerate_quantized: bool = False):
+    """Benchmark current artifacts; optionally rebuild INT8 for a retraining run."""
     fp32_path = "models/model.onnx"
     int8_path = "models/model_quantized.onnx"
 
-    quantize_dynamic(
-        model_input=fp32_path,
-        model_output=int8_path,
-        weight_type=QuantType.QInt8
-    )
+    # Hardware benchmark runs preserve the committed INT8 artifact. The DVC
+    # retraining stage explicitly requests quantization from the newly exported FP32 model.
+    if regenerate_quantized or not os.path.isfile(int8_path):
+        quantize_dynamic(
+            model_input=fp32_path,
+            model_output=int8_path,
+            weight_type=QuantType.QInt8
+        )
 
     # Load real hold-out validation set & scaler for honest FP32 vs INT8 evaluation
     val_df = pd.read_csv("data/processed/validation.csv")
@@ -73,31 +77,41 @@ def run_benchmarks():
     print(
         f"Quantization validation passed: FP32 AUC={auc_fp32} vs INT8 AUC={auc_int8} (mean_diff={mean_diff:.4f}, max_diff={max_diff:.4f})")
 
-    # Honest CPU vs GPU benchmark setup
+    # Measure PyTorch CPU and CUDA independently; ONNX comparisons stay on CPU.
     has_cuda = torch.cuda.is_available()
-    pt_device = torch.device("cuda" if has_cuda else "cpu")
-    torch_model = CreditScoringNN(input_dim=20).to(pt_device)
-    torch_model.load_state_dict(torch.load("models/credit_nn.pth", map_location=pt_device))
-    torch_model.eval()
+    torch_model_cpu = CreditScoringNN(input_dim=20).to(torch.device("cpu"))
+    torch_model_cpu.load_state_dict(torch.load("models/credit_nn.pth", map_location="cpu"))
+    torch_model_cpu.eval()
+    torch_model_cuda = None
+    if has_cuda:
+        torch_model_cuda = CreditScoringNN(input_dim=20).to(torch.device("cuda"))
+        torch_model_cuda.load_state_dict(torch.load("models/credit_nn.pth", map_location="cuda"))
+        torch_model_cuda.eval()
 
     rng = np.random.default_rng(42)
     batch_results = {}
     for bs in (1, 16, 64, 256):
         idx = rng.choice(len(X_val_scaled), size=bs, replace=True)
         x_np = X_val_scaled[idx]
-        x_pt = torch.tensor(x_np, dtype=torch.float32, device=pt_device)
-
+        x_pt_cpu = torch.tensor(x_np, dtype=torch.float32, device="cpu")
         with torch.no_grad():
-            pt_stats = measure_latency(lambda: torch_model(x_pt), sync_cuda=has_cuda)
+            pytorch_cpu_stats = measure_latency(lambda: torch_model_cpu(x_pt_cpu))
+        pytorch_cuda_stats = None
+        if has_cuda:
+            x_pt_cuda = torch.tensor(x_np, dtype=torch.float32, device="cuda")
+            with torch.no_grad():
+                pytorch_cuda_stats = measure_latency(
+                    lambda: torch_model_cuda(x_pt_cuda), sync_cuda=True
+                )
         fp32_stats = measure_latency(lambda: sess_fp32.run(None, {"input": x_np}))
         int8_stats = measure_latency(lambda: sess_int8.run(None, {"input": x_np}))
-
         batch_results[f"batch_{bs}"] = {
-            ("pytorch_cuda" if has_cuda else "pytorch_cpu"): pt_stats, "pytorch_cuda_status": "measured" if has_cuda else "skipped (no CUDA GPU)",
+            "pytorch_cpu": pytorch_cpu_stats,
+            "pytorch_cuda": pytorch_cuda_stats,
+            "pytorch_cuda_status": "measured" if has_cuda else "skipped (no CUDA GPU)",
             "onnx_fp32_cpu": fp32_stats,
-            "onnx_int8_cpu": int8_stats
+            "onnx_int8_cpu": int8_stats,
         }
-
     # Concurrency load test (batch=32, 200 requests)
     x_load = X_val_scaled[:32]
     concurrency_results = {}
@@ -119,10 +133,14 @@ def run_benchmarks():
     int8_kb = round(os.path.getsize(int8_path) / 1024, 2)
 
     report = {
-        "timestamp": datetime.now(timezone.utc).isoformat(), "git_commit": os.getenv("GIT_COMMIT", "local-dev"),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "git_commit": os.getenv("GIT_COMMIT", "local-dev"),
+        "git_worktree_dirty": os.getenv("GIT_WORKTREE_DIRTY", "").strip().lower() in {"1", "true", "yes"},
         "environment": {
             "cpu": platform.processor() or platform.machine(),
             "gpu": torch.cuda.get_device_name(0) if has_cuda else "skipped (CPU-only environment)",
+            "cuda_available": bool(has_cuda),
+            "cuda_runtime_version": torch.version.cuda if has_cuda else None,
             "python_version": platform.python_version(),
             "torch_version": torch.__version__,
             "onnxruntime_version": ort.__version__,
@@ -135,6 +153,7 @@ def run_benchmarks():
             "fp32": {"roc_auc": auc_fp32, "f1": f1_fp32, "precision": prec_fp32, "recall": rec_fp32},
             "int8": {"roc_auc": auc_int8, "f1": f1_int8, "precision": prec_int8, "recall": rec_int8}
         },
+        "onnx_execution_providers": {"fp32": sess_fp32.get_providers(), "int8": sess_int8.get_providers()},
         "artifact_size_kb": {"fp32": fp32_kb, "int8": int8_kb},
         "latency_by_batch_size": batch_results,
         "concurrency_load_test": concurrency_results
