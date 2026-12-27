@@ -31,20 +31,52 @@ The RBAC manifest creates both `production` and `airflow` namespaces. The DAG cr
 - `airflow-deployer` can patch only Deployment `credit-scoring-api` and observe rollout state;
 - `airflow-verifier` only calls the internal health endpoint.
 
+## Isolated end-to-end Airflow integration profile
+
+The repository includes a local integration profile that executes the same `credit_scoring_retraining` DAG through a real Airflow 3.4.1 standalone scheduler/DAG processor and real KubernetesPodOperator task Pods. Its dedicated `deployment/docker/Dockerfile.airflow.integration` image is based on a pinned Python 3.11 image and installs the official Airflow 3.4.1 core/provider constraints; it does not reuse or alter the production Airflow container. It is intended for local validation of scheduler execution, S3/DVC hand-off, candidate validation, model promotion, an isolated API rollout, and endpoint verification.
+
+The profile is strictly separated from production:
+
+- Kubernetes resources are created only in `mlops-airflow-test`; the runner refuses any other namespace and requires the `docker-desktop` context.
+- SeaweedFS 4.59 runs in the test namespace with its own generated credentials and a unique per-run `credit-scoring-airflow-integration-*` bucket. No Yandex Cloud credentials or production bucket are read. Only the authenticated S3 port 8333 is exposed by the ClusterIP Service; a NetworkPolicy restricts its ingress to the isolated namespace.
+- The Airflow profile requires `MLOPS_ENVIRONMENT=local`, the namespace-local SeaweedFS S3 endpoint, the dedicated test bucket, and an explicit synthetic-drift trigger. DAG import fails closed if any of these guards are not met. Its timetable is disabled, preventing the weekly production schedule from creating an additional scheduled run in the test namespace.
+- The synthetic covariate drift CSV is written to `data/simulation/airflow_integration_covariate_drift.csv`; `data/processed/current.csv` is not overwritten.
+- Each run receives a unique S3 bucket. The baseline uses the tracked DVC parameter `training.seed=10`; candidate retraining uses the tracked default `training.seed=42`. Both values are recorded in the corresponding DVC lock, so the candidate is genuinely re-trained and evaluated by the existing Champion regression gates rather than bypassing promotion checks.
+- The scoring API Deployment, ConfigMap, Service, model artifacts, Champion registry, and Airflow metadata database are all isolated in the same test namespace.
+- Task Pods run with restricted ServiceAccounts. The Trainer has no Kubernetes API token; the deployer can patch only the test API Deployment and ConfigMap. The integration workloads use non-root identities, dropped capabilities, read-only root filesystems, and mounted ephemeral workspaces.
+
+Run from the repository root in PowerShell with Docker Desktop Kubernetes enabled:
+
+```powershell
+.\scripts\validation\run-airflow-integration.ps1
+```
+
+The integration DAG disables its automatic weekly schedule (`schedule=None`) and accepts only explicitly triggered test runs; the production DAG retains its weekly timetable. The runner creates an ephemeral S3 credential Secret, deploys SeaweedFS and Airflow, seeds a baseline model into the isolated S3 store, deploys the isolated API, unpauses the manual-only DAG, triggers exactly one six-task run, waits for every task instance to complete, then pauses the DAG again. It then verifies that the isolated API reports the newly promoted model version and SHA-256 digest.
+
+Evidence is saved under `artifacts/test-results/airflow-integration/<timestamp>/`. The verified 2026-12-27 run (`airflow-integration-20261227092702`) completed all six task instances, promoted `v20261227-d4566620`, and verified its SHA-256 against both the API health response and the S3 Champion registry. Its JSON/task/log evidence is under `artifacts/test-results/airflow-integration/20261227-092702/`. The namespace is retained after a run so Airflow task instances, logs, PVCs, and Kubernetes resources can be inspected. After review, remove only the test namespace:
+
+```powershell
+kubectl delete namespace mlops-airflow-test
+```
+
+Pass `-CleanupAfterRun` to the runner to remove the test namespace automatically after a successful run. On failure, the namespace is intentionally retained for diagnosis. The script never applies, patches, restarts, or deletes resources in `production`, and it does not push test artifacts to the GitHub or Yandex Cloud remotes.
+
+Airflow standalone with LocalExecutor and SQLite is a development/integration shape, not a production Airflow topology. This test proves real scheduler-created DagRun and TaskInstance execution with KubernetesPodOperator on the local cluster; it does not claim a production scheduler deployment or a paid managed-cloud deployment.
+
 ## Required Airflow Variables
 
 Create these Variables in the Airflow metadata store. Enter the secret values through the Airflow UI or a configured Secrets Backend; do not commit them to Git. The PythonOperator tasks read these Variables inside the Airflow worker. The Trainer Kubernetes Pod does **not** receive rendered secret values from Jinja; it references the S3-only Kubernetes Secret `scoring-s3-credentials` through `env_from`. The API key remains in the separate `scoring-api-secrets` Secret and is never injected into Trainer.
 
 | Variable | Required | Example / purpose |
 |---|---:|---|
-| `trainer_image_tag` | yes | Full 40-character Git SHA of the Trainer image pushed to GHCR |
+| `trainer_image_tag` | yes | Full 40-character Git SHA shared by the Trainer and Airflow images pushed to GHCR |
 | `s3_access_key` | yes | Yandex Object Storage access key |
 | `s3_secret_key` | yes | Yandex Object Storage secret key |
 | `s3_bucket` | yes | `credit-scoring-mlops-production-bucket` |
 | `s3_region` | no | Defaults to `ru-central1` |
 | `s3_endpoint_url` | no | Defaults to `https://storage.yandexcloud.net` |
 
-`trainer_image_tag` must point to an image that already exists in GHCR. Updating this Variable after a successful CI build is the release hand-off between GitHub Actions and the external Airflow instance.
+`trainer_image_tag` must point to both images that already exist in GHCR. CI builds and pushes the Trainer and Airflow runtime images under the same immutable Git SHA. The retraining Pod and API-deployer Pod both use this SHA; the DAG does not deploy the mutable `latest` tag. Updating this Variable after a successful CI build is the release hand-off between GitHub Actions and the external Airflow instance.
 
 Enable the DAG only after the DVC remote has been seeded with the initial data/model snapshot and its lockfile. The repository demo generator uses a fixed random seed and produces a reproducible synthetic `current.csv`; a weekly schedule alone therefore does not create new production observations or guarantee drift. For a live deployment, an upstream ingestion job must refresh `data/processed/current.csv` and publish a new DVC snapshot/lockfile before this detector runs. That external data-ingestion step is not provisioned by this repository. The Trainer command performs `dvc repro --force`, commits the generated `dvc.lock` inside its ephemeral Git context (only when changed), runs `dvc push`, and publishes the lockfile to `s3://<bucket>/dvc-state/dvc.lock`. The Airflow worker downloads that exact lockfile, registers it in its own minimal Git context, and pulls the reference/current/validation datasets plus `models/latest_manifest.json`. The latter is a DVC-tracked output. `models/metrics.json` is configured as `cache: false`, so it is deliberately not treated as a DVC-pull asset. Drift evaluation loads `model_quantized.onnx`, `scaler.pkl`, and `metrics.json` from the active Champion's immutable S3 release; this prevents a rejected Candidate from being mistaken for the deployed model.
 
@@ -81,7 +113,7 @@ kubectl create secret generic scoring-s3-credentials -n production `
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-The API Deployment references both Secrets as optional so ephemeral Kind tests can run with local model artifacts. The Trainer KPO references only `scoring-s3-credentials` as required; it never receives `API_KEY`. In production, create both Secrets before enabling the DAG. The repository ships examples only, not live credentials. The deploy task uses the shell-enabled `alpine/kubectl:1.35.3` image (the upstream `registry.k8s.io/kubectl` image is distroless and cannot run the DAG’s `sh -c` wrapper). It patches `scoring-api-config` (not only the Deployment container environment), so both the model-fetch initContainer and API container receive the promoted release URI and digest on the next rollout.
+The API Deployment references both Secrets as optional so ephemeral Kind tests can run with local model artifacts. The Trainer KPO references only `scoring-s3-credentials` as required; it never receives `API_KEY`. In production, create both Secrets before enabling the DAG. The repository ships examples only, not live credentials. The deploy KPO runs the `scripts.orchestration.deploy_api_from_kubernetes` module from the pinned Airflow image and uses its dedicated `airflow-deployer` ServiceAccount. The helper patches only `scoring-api-config` and the target API Deployment through the in-cluster Kubernetes Python client, then waits for observed generation and all desired replicas to become updated, ready, and available. This updates both the model-fetch initContainer and API container on the next rollout without adding a separate kubectl binary to the task image.
 
 ## Operational note
 
@@ -89,4 +121,4 @@ The Airflow PythonOperator tasks run in the custom Airflow worker image and reso
 
 ## GHCR image access
 
-The Trainer image is referenced by the full commit SHA in the `trainer_image_tag` Airflow Variable. If the GHCR package is private, create an `imagePullSecret` in namespace `production` and attach it to the `airflow-trainer` and `airflow-verifier` ServiceAccounts. If the package is public, no pull Secret is required. Do not store a GitHub token in the repository.
+The Trainer and Airflow deployer images are referenced by the same full commit SHA in the `trainer_image_tag` Airflow Variable. If either GHCR package is private, create an `imagePullSecret` in namespace `production` and attach it to the `airflow-trainer`, `airflow-deployer`, and `airflow-verifier` ServiceAccounts. If the packages are public, no pull Secret is required. Do not store a GitHub token in the repository.

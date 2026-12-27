@@ -8,8 +8,8 @@
 **/.terraform/
 .venv/
 venv/
-__pycache__/
-*.py[cod]
+**/__pycache__/
+**/*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -26,3 +26,8 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+.mlops-fix-backup/
+patch/
+artifacts/
+.mycodex/
+.workstate/

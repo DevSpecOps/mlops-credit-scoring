@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import torch
 import onnxruntime as ort
@@ -11,6 +13,9 @@ def export_and_validate():
 
     dummy_input = torch.randn(1, 20, dtype=torch.float32)
     onnx_path = "models/model.onnx"
+    external_data_path = f"{onnx_path}.data"
+    if os.path.exists(external_data_path):
+        os.remove(external_data_path)
 
     torch.onnx.export(
         model,
@@ -22,8 +27,11 @@ def export_and_validate():
         output_names=["output"],
         dynamic_shapes=({0: torch.export.Dim("batch_size", min=1)},),
         dynamo=True,
+        external_data=False,
     )
-    print(f"ONNX FP32 export complete: {onnx_path}")
+    if os.path.exists(external_data_path):
+        raise RuntimeError("FP32 ONNX export unexpectedly produced an external data sidecar")
+    print(f"ONNX FP32 export complete: {onnx_path} (self-contained; no external data sidecar)")
 
     test_batch = torch.randn(32, 20, dtype=torch.float32)
     with torch.no_grad():

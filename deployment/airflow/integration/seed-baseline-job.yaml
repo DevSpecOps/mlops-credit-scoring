@@ -1,0 +1,148 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: airflow-integration-seed
+  namespace: mlops-airflow-test
+  labels:
+    app.kubernetes.io/name: airflow-integration-seed
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: airflow-integration-seed
+    spec:
+      restartPolicy: Never
+      serviceAccountName: airflow-trainer
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: workspace
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: home
+          emptyDir:
+            sizeLimit: 128Mi
+      containers:
+        - name: seed-baseline
+          image: credit-scoring-trainer:airflow-integration
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: scoring-s3-credentials
+                optional: false
+          env:
+            - name: PYTHONPATH
+              value: /opt/python:/workspace
+            - name: MLOPS_ENVIRONMENT
+              value: local
+            - name: S3_STORAGE_MODE
+              value: s3
+            - name: MODEL_VERSION
+              value: airflow-integration-baseline
+            - name: GIT_COMMIT
+              value: local-airflow-integration
+            - name: DVC_NO_ANALYTICS
+              value: "true"
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              cp -Rf /app/. /workspace/
+              cd /workspace
+              git config --global --add safe.directory /workspace
+              dvc remote modify yandex-s3 url "s3://${S3_BUCKET}/dvc-store"
+              dvc remote modify yandex-s3 endpointurl "${S3_ENDPOINT_URL}"
+              dvc remote modify yandex-s3 use_ssl false
+              sed -i 's/^  seed: 42$/  seed: 10/' params.yaml
+              grep -q '^  seed: 10$' params.yaml
+              dvc repro --force
+              git add dvc.lock
+              if ! git diff --cached --quiet; then
+                git -c user.name='MLOps Trainer' -c user.email='trainer-image@localhost.invalid' \
+                  commit -m 'Record isolated integration baseline DVC lock'
+              fi
+              dvc push
+              python scripts/orchestration/publish_dvc_state.py
+              python - <<'PY'
+              import json
+              import os
+              from pathlib import Path
+              import boto3
+              from scripts.model_training.registry_manager import evaluate_onnx_on_validation, promote_candidate
+
+              manifest = json.loads(Path('models/latest_manifest.json').read_text(encoding='utf-8'))
+              required = ('model_version', 'artifact_uri', 'manifest_uri', 'model_sha256')
+              assert all(manifest.get(key) for key in required), manifest
+              release_dir = Path('models/releases') / manifest['model_version']
+              metrics = evaluate_onnx_on_validation(
+                  model_path=str(release_dir / 'model_quantized.onnx'),
+                  scaler_path=str(release_dir / 'scaler.pkl'),
+                  val_csv_path='data/processed/validation.csv',
+                  expected_sha256=manifest['model_sha256'],
+              )
+              baseline = {
+                  'version': manifest['model_version'],
+                  'artifact_uri': manifest['artifact_uri'],
+                  'manifest_uri': manifest['manifest_uri'],
+                  **metrics,
+              }
+              promotion = promote_candidate(
+                  baseline,
+                  reason='Isolated Airflow integration baseline (training.seed=10)',
+                  registry_path='models/registry.json',
+              )
+              assert promotion['promoted'], promotion
+              s3 = boto3.client(
+                  's3',
+                  endpoint_url=os.environ['S3_ENDPOINT_URL'],
+                  region_name=os.getenv('AWS_DEFAULT_REGION', 'us-east-1'),
+                  aws_access_key_id=os.environ['S3_ACCESS_KEY'],
+                  aws_secret_access_key=os.environ['S3_SECRET_KEY'],
+              )
+              s3.upload_file('models/registry.json', os.environ['S3_BUCKET'], 'models/registry.json')
+              print('INTEGRATION_BASELINE_MANIFEST=' + json.dumps(manifest, separators=(',', ':')))
+              print('INTEGRATION_BASELINE_CHAMPION=' + json.dumps({
+                  'version': baseline['version'],
+                  'sha256': baseline['sha256'],
+                  'roc_auc': baseline['roc_auc'],
+                  'f1_score': baseline['f1_score'],
+                  'recall': baseline['recall'],
+                  'seed': 10,
+              }, separators=(',', ':')))
+              PY
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+            - name: tmp
+              mountPath: /tmp
+            - name: tmp
+              mountPath: /var/tmp
+            - name: home
+              mountPath: /home/app
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "3"
+              memory: 5Gi

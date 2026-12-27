@@ -36,7 +36,7 @@ RUN pip install --no-cache-dir \
 WORKDIR /opt/airflow/project
 RUN mkdir -p .dvc
 COPY --chown=airflow:0 .dvc/config ./.dvc/config
-COPY --chown=airflow:0 .dvcignore dvc.yaml ./
+COPY --chown=airflow:0 .dvcignore dvc.yaml params.yaml ./
 COPY --chown=airflow:0 scripts/ ./scripts/
 COPY --chown=airflow:0 monitoring/ ./monitoring/
 COPY --chown=airflow:0 requirements-airflow.txt ./
@@ -45,7 +45,7 @@ COPY --chown=airflow:0 requirements-airflow.txt ./
 RUN git init && \
     git config user.name "MLOps Airflow Image" && \
     git config user.email "airflow-image@localhost.invalid" && \
-    git add .dvc .dvcignore dvc.yaml scripts monitoring requirements-airflow.txt && \
+    git add .dvc .dvcignore dvc.yaml params.yaml scripts monitoring requirements-airflow.txt && \
     git commit -m "Initialize immutable Airflow project snapshot"
 
 ENV PYTHONPATH=/opt/airflow/project \

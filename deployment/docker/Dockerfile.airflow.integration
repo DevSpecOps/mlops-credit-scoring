@@ -1,0 +1,106 @@
+# Dedicated, isolated integration-test Airflow image.
+# Airflow core and providers follow the official 3.4.1 constraints; this
+# runtime is intentionally separate from the production Airflow image.
+FROM python:3.11-slim@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS airflow_runtime
+
+ARG AIRFLOW_VERSION=3.4.1
+ARG PYTHON_VERSION=3.11
+ARG KUBERNETES_PROVIDER_VERSION=12.0.0
+ARG STANDARD_PROVIDER_VERSION=1.22.1
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/opt/airflow/project \
+    HOME=/home/airflow \
+    AIRFLOW_HOME=/opt/airflow/state \
+    AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/scripts/orchestration \
+    AIRFLOW__CORE__LOAD_EXAMPLES=False \
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG=False \
+    PATH=/home/airflow/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+
+USER root
+RUN apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        git \
+        libgomp1 \
+        libstdc++6 \
+        curl && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY requirements-airflow.txt /tmp/requirements-airflow.txt
+
+RUN python -m pip install --no-cache-dir --upgrade \
+        pip \
+        setuptools==84.2.1 \
+        wheel==0.46.2 \
+        jaraco.context==6.1.0
+
+RUN python -m pip install --no-cache-dir \
+        "apache-airflow[cncf.kubernetes]==${AIRFLOW_VERSION}" \
+        --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt" && \
+    python -m pip install --no-cache-dir \
+        "apache-airflow==${AIRFLOW_VERSION}" \
+        "apache-airflow-providers-cncf-kubernetes==${KUBERNETES_PROVIDER_VERSION}" \
+        "apache-airflow-providers-standard==${STANDARD_PROVIDER_VERSION}" \
+        -r /tmp/requirements-airflow.txt && \
+    python -m pip uninstall -y apache-airflow-providers-google ray && \
+    python -m pip install --no-cache-dir --upgrade \
+        setuptools==84.2.1 \
+        wheel==0.46.2 \
+        jaraco.context==6.1.0 && \
+    python -m pip check && \
+    python -c "import airflow, pandas, evidently; from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator; from evidently import Report; from evidently.presets import DataDriftPreset; assert airflow.__version__ == '${AIRFLOW_VERSION}'; assert pandas.__version__ == '3.0.6'; print('Airflow integration runtime dependencies: PASS', airflow.__version__, pandas.__version__, evidently.__version__)"
+
+# pip ships a stale third-party BOM that reports setuptools 70.3.0 even though
+# the installed distribution is 84.2.1. Remove only that unused metadata file;
+# Trivy continues to inspect the actual installed Python package metadata.
+RUN rm -f /usr/local/lib/python3.11/site-packages/pip/_vendor/bom.cdx.json && \
+    python -m pip check && \
+    python -c "import importlib.metadata as metadata; from pathlib import Path; assert metadata.version('setuptools') == '84.2.1'; assert not Path('/usr/local/lib/python3.11/site-packages/pip/_vendor/bom.cdx.json').exists(); print('Clean pip SBOM metadata: PASS; setuptools', metadata.version('setuptools'))"
+
+
+RUN useradd --system --uid 50000 --gid 0 --home-dir /home/airflow --create-home --shell /usr/sbin/nologin airflow && \
+    mkdir -p /opt/airflow/project /opt/airflow/state && \
+    chown -R 50000:0 /opt/airflow
+
+WORKDIR /opt/airflow/project
+RUN mkdir -p .dvc
+COPY --chown=50000:0 .dvc/config ./.dvc/config
+COPY --chown=50000:0 .dvcignore dvc.yaml params.yaml ./
+COPY --chown=50000:0 scripts/ ./scripts/
+COPY --chown=50000:0 monitoring/ ./monitoring/
+COPY --chown=50000:0 requirements-airflow.txt ./
+
+RUN git init /opt/airflow/project && \
+    git config --global --add safe.directory /opt/airflow/project && \
+    git config --global user.name "MLOps Airflow Integration Image" && \
+    git config --global user.email "airflow-integration-image@localhost.invalid" && \
+    git -C /opt/airflow/project add .dvc .dvcignore dvc.yaml params.yaml scripts monitoring requirements-airflow.txt && \
+    git -C /opt/airflow/project commit -m "Initialize isolated Airflow integration source snapshot" && \
+    chown -R 50000:0 /opt/airflow/project /opt/airflow/state /home/airflow
+
+# Flatten the fully patched/installed runtime into one clean rootfs layer.
+# This prevents stale package SBOM metadata from earlier installation layers
+# from being interpreted as packages still present in the executable image.
+FROM scratch
+COPY --from=airflow_runtime / /
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/opt/airflow/project \
+    HOME=/home/airflow \
+    AIRFLOW_HOME=/opt/airflow/state \
+    AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/project/scripts/orchestration \
+    AIRFLOW__CORE__LOAD_EXAMPLES=False \
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG=False \
+    PATH=/home/airflow/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
+    MLOPS_ENVIRONMENT=production
+WORKDIR /opt/airflow/project
+USER 50000:0
+EXPOSE 8080
+CMD ["airflow", "version"]

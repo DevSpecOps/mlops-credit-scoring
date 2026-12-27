@@ -1,0 +1,157 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: credit-scoring-api
+  namespace: mlops-airflow-test
+  labels:
+    app: credit-scoring-api
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: credit-scoring-api
+  template:
+    metadata:
+      labels:
+        app: credit-scoring-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: shared-models
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: api-tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: api-home
+          emptyDir:
+            sizeLimit: 64Mi
+      initContainers:
+        - name: model-artifact-fetcher
+          image: credit-api:v3
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          envFrom:
+            - configMapRef:
+                name: scoring-api-config
+            - secretRef:
+                name: scoring-s3-credentials
+                optional: false
+          command: ["python", "-c"]
+          args:
+            - |
+              import os, hashlib
+              import boto3
+              bucket, prefix = os.getenv("MODEL_URI", "").removeprefix("s3://").rstrip("/").split("/", 1)
+              expected_sha = os.getenv("MODEL_SHA256", "")
+              os.makedirs("/shared/models", exist_ok=True)
+              client = boto3.client(
+                  "s3",
+                  endpoint_url=os.getenv("S3_ENDPOINT_URL"),
+                  region_name=os.getenv("AWS_DEFAULT_REGION", "us-east-1"),
+                  aws_access_key_id=os.environ["S3_ACCESS_KEY"],
+                  aws_secret_access_key=os.environ["S3_SECRET_KEY"],
+              )
+              for name in ("model_quantized.onnx", "model.onnx", "scaler.pkl", "metrics.json"):
+                  client.download_file(bucket, f"{prefix}/{name}", f"/shared/models/{name}")
+              with open("/shared/models/model_quantized.onnx", "rb") as handle:
+                  actual_sha = hashlib.sha256(handle.read()).hexdigest()
+              if not expected_sha or actual_sha != expected_sha:
+                  raise RuntimeError(f"Test API artifact SHA256 mismatch: {actual_sha} != {expected_sha}")
+              print(f"Verified isolated integration model {os.getenv('MODEL_VERSION')} ({actual_sha[:12]})")
+          volumeMounts:
+            - name: shared-models
+              mountPath: /shared/models
+            - name: api-tmp
+              mountPath: /tmp
+            - name: api-home
+              mountPath: /home/app
+      containers:
+        - name: scoring-api
+          image: credit-api:v3
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: scoring-api-config
+            - secretRef:
+                name: scoring-s3-credentials
+                optional: false
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: shared-models
+              mountPath: /shared/models
+            - name: api-tmp
+              mountPath: /tmp
+            - name: api-home
+              mountPath: /home/app
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: credit-scoring-service
+  namespace: mlops-airflow-test
+  labels:
+    app: credit-scoring-api
+spec:
+  type: ClusterIP
+  selector:
+    app: credit-scoring-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000

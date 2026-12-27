@@ -20,7 +20,7 @@ from scripts.model_training.registry_manager import (
     promote_candidate,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(os.getenv("MLOPS_PROJECT_ROOT", str(Path(__file__).resolve().parents[2]))).resolve()
 RELEASE_FILES = (
     "manifest.json",
     "model_quantized.onnx",
@@ -84,6 +84,37 @@ def _storage_config() -> dict[str, str | None]:
 
 def _is_production() -> bool:
     return os.getenv("MLOPS_ENVIRONMENT", "local").strip().lower() == "production"
+
+
+def _airflow_integration_test_mode() -> bool:
+    return os.getenv("MLOPS_AIRFLOW_INTEGRATION_TEST_MODE", "false").strip().lower() == "true"
+
+
+def _configure_integration_test_dvc_remote(dvc_executable: str) -> None:
+    """Point the test worker at its namespace-local S3 endpoint; never touch production."""
+    if not _airflow_integration_test_mode():
+        return
+    if os.getenv("MLOPS_ENVIRONMENT", "").strip().lower() != "local":
+        raise RuntimeError("Airflow integration-test DVC configuration requires MLOPS_ENVIRONMENT=local")
+
+    namespace = os.getenv("MLOPS_KUBERNETES_NAMESPACE", "").strip()
+    if namespace != "mlops-airflow-test":
+        raise RuntimeError("Airflow integration-test DVC configuration is pinned to mlops-airflow-test")
+
+    config = _storage_config()
+    expected_endpoint = f"http://seaweedfs.{namespace}.svc.cluster.local:8333"
+    if config["endpoint_url"] != expected_endpoint:
+        raise RuntimeError("Airflow integration-test DVC endpoint is not the namespace-local SeaweedFS service")
+    if not str(config["bucket"] or "").startswith("credit-scoring-airflow-integration-"):
+        raise RuntimeError("Airflow integration-test DVC bucket must be unique to a run")
+
+    commands = (
+        [dvc_executable, "remote", "modify", "yandex-s3", "url", f"s3://{config['bucket']}/dvc-store"],
+        [dvc_executable, "remote", "modify", "yandex-s3", "endpointurl", expected_endpoint],
+        [dvc_executable, "remote", "modify", "yandex-s3", "use_ssl", "false"],
+    )
+    for command in commands:
+        subprocess.run(command, cwd=PROJECT_ROOT, check=True, capture_output=True, text=True)
 
 
 def _local_mirror_allowed() -> bool:
@@ -196,6 +227,7 @@ def _ensure_dvc_assets() -> None:
             "Airflow worker lacks DVC or the project metadata. Build and deploy deployment/docker/Dockerfile.airflow."
         )
 
+    _configure_integration_test_dvc_remote(dvc_executable)
     _sync_dvc_lock_from_storage()
     subprocess.run(
         [
@@ -365,11 +397,29 @@ def check_drift_callable(**context: Any) -> bool:
     previous_cwd = Path.cwd()
     try:
         os.chdir(PROJECT_ROOT)
+        current_path = PROJECT_ROOT / "data/processed/current.csv"
+        cooldown_hours = 24
+        if (
+            _airflow_integration_test_mode()
+            and os.getenv("MLOPS_INTEGRATION_TEST_FORCE_DRIFT", "false").strip().lower() == "true"
+        ):
+            # This deterministic synthetic scenario is only enabled by the isolated
+            # test profile; production observations are never modified or replaced.
+            from scripts.data.generate_drift_scenario import generate_scenario
+
+            current_path = Path(
+                generate_scenario(
+                    "covariate_drift",
+                    output_path=str(PROJECT_ROOT / "data/simulation/airflow_integration_covariate_drift.csv"),
+                )
+            )
+            cooldown_hours = 0
+
         retrain_needed = run_drift_check(
-            current_path=str(PROJECT_ROOT / "data/processed/current.csv"),
+            current_path=str(current_path),
             reference_path=str(PROJECT_ROOT / "data/processed/reference.csv"),
             threshold=0.35,
-            cooldown_hours=24,
+            cooldown_hours=cooldown_hours,
             inject_drift=False,
         )
     finally:

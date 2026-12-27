@@ -24,7 +24,7 @@ Financial institutions require low-latency credit default risk scoring (target l
 ```mermaid
 flowchart LR
     subgraph CI_CD [CI/CD & Security Gate]
-        GA[GitHub Actions<br/>Flake8 + 31 Pytest + Promtool] --> TRIVY[Blocking Trivy Gate<br/>Config + Image HIGH/CRITICAL Scans]
+        GA[GitHub Actions<br/>Flake8 + 43 Pytest + Promtool] --> TRIVY[Blocking Trivy Gate<br/>Config + Image HIGH/CRITICAL Scans]
         TRIVY --> GHCR[GHCR Registry<br/>API + Frontend + Trainer + Airflow SHA]
     end
     subgraph ART [S3 / DVC Versioned Delivery]
@@ -53,7 +53,7 @@ flowchart LR
 * infrastructure/ - Modular Terraform (network, kubernetes v1.35, storage KMS, monitoring) for staging & production
 * monitoring/ - Prometheus scrape configs and alert rules, K8s RBAC, Grafana operational dashboard, reproducible evidence exporter, Fluent Bit, Evidently DataDriftPreset and supervised SciPy drift runtime
 * scripts/ - Dataset & drift scenario generators, PyTorch/ONNX training, CPU-first benchmark with optional CUDA measurements, S3 packager, registry & Airflow DAG
-* tests/ - 32 automated Pytest tests (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E, Orchestration Runtime, Logging Security Manifests)
+* tests/ - the automated Pytest suite (API, Promotion, Drift, Benchmark, Integration, Closed-Loop E2E, Orchestration Runtime, Logging Security Manifests)
 ## 5. Model Development & Optimization
 ### 5.1 Dataset
 Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 features) generated via scripts/data/generate_dataset.py and tracked via dvc.yaml.
@@ -66,7 +66,7 @@ Reproducible stratified synthetic credit scoring dataset (2,000 samples, 20 feat
 * Dynamic INT8 quantization evaluated on `data/processed/validation.csv` in the clean-source CPU benchmark (2026-12-26): FP32 ROC-AUC 0.9850 vs INT8 ROC-AUC 0.9848 (`mean_abs_diff=0.0015`, `max_abs_diff=0.04979`). Artifact size: 14.39 KB -> 7.90 KB (-45.1%). INT8 CPU median latency was higher than FP32 for batch 1 (0.0207 ms vs 0.0122 ms) and batch 64 (0.0309 ms vs 0.0203 ms). The evidence supports a size reduction with essentially preserved ROC-AUC, not an INT8 CPU latency improvement.
 ### 5.5 Benchmark Results (models/benchmark_report.json)
 
-The required benchmark is CPU-only and reproducible in the CPU Docker test runner: PyTorch CPU, ONNX FP32 CPU and ONNX INT8 CPU are measured at batch sizes 1, 16, 64 and 256. CUDA is optional supplementary evidence and is never required for a mentor or CI runner. Use scripts/validation/run-cpu-benchmark.ps1 for the portable CPU report; scripts/validation/run-gpu-benchmark.ps1 is optional on CUDA-capable hosts only.
+The required benchmark is CPU-only and reproducible in the CPU Docker test runner: PyTorch CPU, ONNX FP32 CPU and ONNX INT8 CPU are measured at batch sizes 1, 16, 64 and 256. CUDA is optional supplementary evidence and is never required for a portable developer or CI runner. Use scripts/validation/run-cpu-benchmark.ps1 for the portable CPU report; scripts/validation/run-gpu-benchmark.ps1 is optional on CUDA-capable hosts only.
 Re-benchmarked on 2026-12-26 in the CPU-only Docker Test Runner (Python 3.11.18, PyTorch 2.10.0+cpu, ONNX Runtime 1.32.0), with 30 warmup iterations and 200 timed runs per batch size, seed=42, using `data/processed/validation.csv`. The report records source commit `d2579380fde19c9272f0092722a16f0edc729a3c`, `git_worktree_dirty=false`, the seed-42 dataset generator and its 2,000 x 20 output, and SHA-256 fingerprints of the benchmark harness, model training source, dataset generator/output, versioned PyTorch checkpoint, scaler, and FP32/INT8 ONNX artifacts:
 
 | Runtime / Execution Mode | Batch 1 Median | Batch 64 Median | Artifact Size | Concurrency (8 Threads, Batch 32) |
@@ -131,7 +131,7 @@ The runtime implementation is `monitoring/airflow_drift.py`; `monitoring/evident
 
 ## 11. Automated Retraining (scripts/orchestration/retraining_dag.py)
 
-The Airflow production image is built and the DAG is imported through Airflow DagBag in CI and the local Release Gate. This validates imports, task topology, schedule and operator configuration. The local Docker Desktop environment does not run an Airflow scheduler; the isolated Closed-Loop E2E test is not represented as a live Airflow DAG run.
+The Airflow production image is built and the DAG is imported through Airflow DagBag in CI and the local Release Gate. In addition, the isolated local integration profile executed a real Airflow 3.4.1 standalone scheduler, DAG processor and API server with a scheduler-created DagRun and real KubernetesPodOperator task Pods. The verified run `airflow-integration-20261227092702` completed all six task instances successfully in namespace `mlops-airflow-test`; its evidence is saved under `artifacts/test-results/airflow-integration/20261227-092702/`. The profile uses LocalExecutor/SQLite and SeaweedFS S3 with unique credentials/bucket, runs manually with `schedule=None`, and does not touch production resources. It validates local scheduler execution and the end-to-end Kubernetes/S3 deployment path; it is not presented as a production Airflow topology or a managed-cloud deployment.
 1. detect_data_drift - executes Evidently DataDriftPreset for feature distributions and uses the companion SciPy runtime for supervised target shift, Champion performance decay and the retraining decision.
 2. retrain_and_quantize_model - runs SHA-pinned Trainer Pod, pulls/commits DVC, and uploads versioned release to S3 via package_release.py.
 3. validate_candidate_model - fetches manifest & ONNX from S3 URI, verifies SHA256, and evaluates hold-out metrics.
@@ -249,10 +249,10 @@ The final application release was rolled out and verified in the existing `defau
 
 ### Stage 6 — Drift Detection Evidence
 
-The verified local drift run evaluated a 400-row labeled synthetic window. Seven of 20 features were flagged by two-sample KS testing (`p < 0.05`), giving a drift share of 0.35 against the configured 0.35 threshold. Champion ROC-AUC changed from 0.9850 to 0.9793 on this window, and the report set `retraining_required=true`. These are results from the recorded run in `monitoring/reports/drift_metrics.json`, not continuously recomputed live telemetry. The 2026-12-19 report predates the current Evidently integration and is retained as historical evidence from the earlier SciPy-based run. The current Evidently DataDriftPreset integration and native HTML/JSON snapshot persistence are validated separately by `test_airflow_drift_runs_evidently_and_writes_native_snapshots`; this evidence is not represented as a live Airflow scheduler or DAG execution.
+The recorded 400-row labeled synthetic window evaluated seven of 20 features as drifted (`p < 0.05`), for a drift share of 0.35 against the configured 0.35 threshold. Champion ROC-AUC changed from 0.9850 to 0.9793 on that window, and the report set `retraining_required=true`; these are recorded evidence values, not continuously recomputed live telemetry. The 2026-12-19 report predates the current Evidently integration and remains historical. The current Evidently DataDriftPreset path and native HTML/JSON snapshot persistence are validated by `test_airflow_drift_runs_evidently_and_writes_native_snapshots`. In the live Airflow integration run, the drift branch used the explicit synthetic-drift test trigger so the full downstream orchestration could be exercised deterministically; it is not claimed as a live Evidently measurement on production data.
 
 ### Stage 7 — Closed-Loop Retraining, S3 Verification & Automated Test Coverage
-The test `test_end_to_end_closed_loop_v1_to_v2_and_rollback` passed in the 31-test local suite. It verifies the local v1 baseline, drift trigger, v2 candidate training/validation, release promotion, SHA-256-checked local artifact fetch, API health version checks, and rollback to v1. This is an isolated local E2E test; it is not a live Airflow DAG execution or a Kubernetes rollout.
+The test `test_end_to_end_closed_loop_v1_to_v2_and_rollback` verifies the local v1 baseline, drift trigger, v2 candidate training/validation, release promotion, SHA-256-checked artifact fetch, API health version checks, and rollback to v1. In addition, the live local Airflow integration run `airflow-integration-20261227092702` completed all six real TaskInstances: `detect_data_drift`, `retrain_and_quantize_model`, `validate_candidate_model`, `promote_and_register_model`, `deploy_updated_api`, and `verify_production_endpoint`. The baseline was `airflow-integration-baseline`; candidate `v20261227-d4566620` was promoted and deployed. API health returned `status=ok`, `champion_loaded=true`, `candidate_loaded=true`, and model SHA-256 `7796852fe217987b84f8ef58dea27d08c35041b70d4146de1286370656542b8f`, matching the S3 Champion registry. The full JSON/log evidence is saved under `artifacts/test-results/airflow-integration/20261227-092702/`. This was a real local Airflow scheduler and KubernetesPodOperator execution in an isolated namespace, not a production Airflow deployment or a paid managed-cloud run.
 
 The integrated Grafana capture combines current API telemetry with the Stage 6 and Stage 7 evidence snapshots:
 
@@ -282,7 +282,7 @@ This was a local single-node integration/load test, not a production capacity be
 
 ### Airflow deployment and data-source scope
 
-Airflow is an external orchestration control plane. Its scheduler and workers are not provisioned by the Terraform configuration in this repository. Kubernetes infrastructure and supporting resources are provisioned separately.
+Airflow is an external orchestration control plane. Its production scheduler and workers are not provisioned by the Terraform configuration in this repository. The local integration profile can start a temporary Airflow 3.4.1 standalone runtime inside the dedicated `mlops-airflow-test` namespace; this does not change the production/cloud provisioning scope. Kubernetes infrastructure and supporting resources are provisioned separately.
 
 The scheduled retraining workflow operates on the data and DVC state made available to it. A production upstream data-ingestion service that continuously supplies fresh observations is outside the scope of this project. The demonstration workflow uses a seeded dataset; scheduled execution alone must not be interpreted as proof of continuous production data ingestion.
 
