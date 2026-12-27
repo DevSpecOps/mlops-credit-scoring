@@ -7,8 +7,8 @@
 **/config.local
 
 # Python/tool caches
-__pycache__/
-*.py[cod]
+**/__pycache__/
+**/*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -34,3 +34,10 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local engineering backups and validation output are not image inputs
+.mlops-fix-backup/
+patch/
+artifacts/
+.mycodex/
+.workstate/

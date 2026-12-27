@@ -37,3 +37,7 @@ artifacts/test-results/
 artifacts/live-observability/
 !scripts/validation/*.ps1
 !/models/credit_nn.pth
+
+# Local-only engineering tools and recovery state
+.mycodex/
+.workstate/

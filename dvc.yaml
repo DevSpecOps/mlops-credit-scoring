@@ -9,11 +9,14 @@ stages:
       - data/processed/current.csv
 
   train:
-    cmd: python scripts/model_training/train_nn.py
+    cmd: python scripts/model_training/train_dvc_stage.py --seed ${training.seed}
     deps:
+      - scripts/model_training/train_dvc_stage.py
       - scripts/model_training/train_nn.py
       - data/processed/reference.csv
       - data/processed/validation.csv
+    params:
+      - training.seed
     outs:
       - models/credit_nn.pth
       - models/scaler.pkl

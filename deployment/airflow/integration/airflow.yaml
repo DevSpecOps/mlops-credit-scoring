@@ -1,0 +1,207 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-state
+  namespace: mlops-airflow-test
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow
+  namespace: mlops-airflow-test
+  labels:
+    app: airflow
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: airflow
+  template:
+    metadata:
+      labels:
+        app: airflow
+    spec:
+      serviceAccountName: airflow-worker
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 50000
+        runAsGroup: 0
+        fsGroup: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-airflow-workspace
+          image: credit-scoring-airflow:integration
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              cp -Rf /opt/airflow/project/. /opt/airflow/workspace/
+              test -s /opt/airflow/workspace/dvc.yaml
+              test -s /opt/airflow/workspace/.dvc/config
+              test -s /opt/airflow/workspace/scripts/orchestration/dag_tasks.py
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 50000
+            runAsGroup: 0
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: airflow-workspace
+              mountPath: /opt/airflow/workspace
+      containers:
+        - name: airflow
+          image: credit-scoring-airflow:integration
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              git config --global --add safe.directory /opt/airflow/workspace
+              exec airflow standalone
+          envFrom:
+            - secretRef:
+                name: scoring-s3-credentials
+                optional: false
+          env:
+            - name: AIRFLOW_HOME
+              value: /opt/airflow/state
+            - name: MLOPS_PROJECT_ROOT
+              value: /opt/airflow/workspace
+            - name: AIRFLOW__CORE__EXECUTOR
+              value: LocalExecutor
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              value: sqlite:////opt/airflow/state/airflow.db
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_ENABLED
+              value: "False"
+            - name: AIRFLOW__CORE__LOAD_EXAMPLES
+              value: "False"
+            - name: AIRFLOW__CORE__DAGS_FOLDER
+              value: /opt/airflow/project/scripts/orchestration
+            - name: AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION
+              value: "True"
+            - name: AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK
+              value: "True"
+            - name: AIRFLOW__LOGGING__LOGGING_LEVEL
+              value: INFO
+            - name: MLOPS_ENVIRONMENT
+              value: local
+            - name: S3_STORAGE_MODE
+              value: s3
+            - name: MLOPS_AIRFLOW_INTEGRATION_TEST_MODE
+              value: "true"
+            - name: MLOPS_INTEGRATION_TEST_FORCE_DRIFT
+              value: "true"
+            - name: MLOPS_KUBERNETES_NAMESPACE
+              value: mlops-airflow-test
+            - name: MLOPS_API_SERVICE_NAME
+              value: credit-scoring-service
+            - name: MLOPS_API_DEPLOYMENT_NAME
+              value: credit-scoring-api
+            - name: MLOPS_API_CONFIGMAP_NAME
+              value: scoring-api-config
+            - name: MLOPS_SERVICE_HEALTH_URL
+              value: http://credit-scoring-service.mlops-airflow-test.svc.cluster.local/health
+            - name: MLOPS_TRAINER_IMAGE
+              value: credit-scoring-trainer:airflow-integration
+            - name: MLOPS_DEPLOY_IMAGE
+              value: credit-scoring-airflow:integration
+            - name: S3_BUCKET
+              value: credit-scoring-airflow-integration-bootstrap
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: S3_ENDPOINT_URL
+              value: http://seaweedfs.mlops-airflow-test.svc.cluster.local:8333
+            - name: AWS_ENDPOINT_URL
+              value: http://seaweedfs.mlops-airflow-test.svc.cluster.local:8333
+            - name: GIT_COMMIT
+              value: local-airflow-integration
+          ports:
+            - name: web
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 50000
+            runAsGroup: 0
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "3"
+              memory: 4Gi
+          startupProbe:
+            httpGet:
+              path: /api/v2/monitor/health
+              port: web
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/v2/monitor/health
+              port: web
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: web
+            periodSeconds: 20
+          volumeMounts:
+            - name: airflow-state
+              mountPath: /opt/airflow/state
+            - name: airflow-workspace
+              mountPath: /opt/airflow/workspace
+            - name: airflow-tmp
+              mountPath: /tmp
+            - name: airflow-tmp
+              mountPath: /var/tmp
+            - name: airflow-home
+              mountPath: /home/airflow
+      volumes:
+        - name: airflow-state
+          persistentVolumeClaim:
+            claimName: airflow-state
+        - name: airflow-workspace
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: airflow-tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: airflow-home
+          emptyDir:
+            sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow
+  namespace: mlops-airflow-test
+spec:
+  type: ClusterIP
+  selector:
+    app: airflow
+  ports:
+    - name: web
+      port: 8080
+      targetPort: web

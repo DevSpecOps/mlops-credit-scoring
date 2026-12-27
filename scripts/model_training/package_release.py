@@ -72,8 +72,13 @@ def build_release_manifest() -> dict:
     shutil.copy2("models/model.onnx", fp32_dst)
     shutil.copy2("models/model_quantized.onnx", int8_dst)
     shutil.copy2("models/scaler.pkl", scaler_dst)
+    metrics_src = "models/metrics.json"
+    metrics_dst = os.path.join(release_dir, "metrics.json")
+    # DVC may clean undeclared intermediate files between stages. Re-materialize
+    # the declared train-stage metrics output into the immutable release package.
+    shutil.copy2(metrics_src, metrics_dst)
 
-    with open("models/metrics.json", encoding="utf-8") as f:
+    with open(metrics_src, encoding="utf-8") as f:
         metrics = json.load(f)
 
     bucket = os.getenv("S3_BUCKET", "credit-scoring-mlops-production-bucket")
