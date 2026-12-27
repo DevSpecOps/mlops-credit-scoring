@@ -1,0 +1,17 @@
+{
+  "artifact_uri": "s3://credit-scoring-airflow-integration-20261227182307/models/releases/airflow-integration-baseline/",
+  "brier_score": 0.0361,
+  "created_at": "2026-12-27T18:24:53.994613+00:00",
+  "dataset_version": "0809e965280f",
+  "f1_score": 0.9237,
+  "feature_count": 20,
+  "fp32_model_sha256": "c62bc930ad0b284b74d2aa5363d8fdda1732f0a7f45fbdf860e99bddfb7c49f9",
+  "git_commit": "local-airflow-integration",
+  "manifest_uri": "s3://credit-scoring-airflow-integration-20261227182307/models/releases/airflow-integration-baseline/manifest.json",
+  "model_sha256": "ad9ee6ee897a1a24d5c80a60ca568cb2523866f859248ca33b6b08743b0b8d53",
+  "model_version": "airflow-integration-baseline",
+  "precision": 0.9478,
+  "recall": 0.9008,
+  "roc_auc": 0.985,
+  "scaler_sha256": "5bfc6cbb0f3ac624f9432a5da805ec8c03a5d269e8948ce536bd21ae473b3014"
+}

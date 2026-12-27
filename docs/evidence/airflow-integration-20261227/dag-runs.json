@@ -1,0 +1,20 @@
+[
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T18:26:52.540174+00:00",
+    "logical_date": "",
+    "run_after": "2026-12-27T18:25:21.623795+00:00",
+    "run_id": "airflow-integration-20261227182307",
+    "start_date": "2026-12-27T18:25:22.086709+00:00",
+    "state": "success"
+  },
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T09:34:56.462761+00:00",
+    "logical_date": "",
+    "run_after": "2026-12-27T09:28:57.520253+00:00",
+    "run_id": "airflow-integration-20261227092702",
+    "start_date": "2026-12-27T09:28:58.104436+00:00",
+    "state": "success"
+  }
+]

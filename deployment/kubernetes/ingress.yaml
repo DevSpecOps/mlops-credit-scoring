@@ -5,6 +5,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
+    # Browser-facing Streamlit UI.
     - host: scoring.local
       http:
         paths:
@@ -13,5 +14,16 @@ spec:
             backend:
               service:
                 name: credit-scoring-frontend-service
+                port:
+                  number: 80
+    # Direct API access for health, prediction and Prometheus endpoints.
+    - host: api.scoring.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: credit-scoring-service
                 port:
                   number: 80

@@ -1,8 +1,9 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$ProjectRoot = 'D:\session\sem3\autoDelivery\exam\mlops-credit-scoring',
     [string]$DockerImage = 'credit-scoring-benchmark-gpu:local-validation',
-    [string]$ExpectedHead = '7f4272e1345d444201a44f297097b6036f8b1084'
+    [string]$ExpectedBranch = 'main',
+    [string]$ExpectedHead = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,7 @@ $origin = (& git -C $repo remote get-url origin | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Git origin.' }
 $head = (& git -C $repo rev-parse HEAD | Out-String).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Git HEAD.' }
-if ($branch -ne 'main') { throw "Expected branch main; found '$branch'." }
+if ($branch -ne $ExpectedBranch) { throw "Expected branch '$ExpectedBranch'; found '$branch'." }
 if ($origin -ne 'https://github.com/DevSpecOps/mlops-credit-scoring.git') { throw "Unexpected Git origin: $origin" }
 if ($ExpectedHead -and $head -ne $ExpectedHead) { throw "HEAD mismatch. Expected $ExpectedHead; found $head." }
 if ($head -notmatch '^[0-9a-f]{40}$') { throw 'Git HEAD is not a full 40-character SHA.' }

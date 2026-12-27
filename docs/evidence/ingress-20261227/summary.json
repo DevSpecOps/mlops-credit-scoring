@@ -1,0 +1,50 @@
+{
+  "cloud_resources_created": false,
+  "dns_or_hosts_file_resolution_tested": false,
+  "ingress": "credit-scoring-ingress",
+  "ingress_class": "traefik",
+  "kubernetes_context": "docker-desktop",
+  "namespace": "default",
+  "production_namespace_modified": false,
+  "result": "PASS",
+  "routes": [
+    {
+      "backend_service": "credit-scoring-frontend-service",
+      "host": "scoring.local",
+      "http_status": 200,
+      "path": "/",
+      "response": "Streamlit HTML"
+    },
+    {
+      "backend_service": "credit-scoring-service",
+      "host": "api.scoring.local",
+      "http_status": 200,
+      "model_sha256": "69e39292815ef4caeb45e8dc895ec20ab13b034149f8f3c5b999542447a23176",
+      "model_version": "v1.0.0",
+      "path": "/health",
+      "response_status": "ok"
+    },
+    {
+      "backend_service": "credit-scoring-service",
+      "host": "api.scoring.local",
+      "http_status": 200,
+      "path": "/metrics",
+      "prometheus_exposition": true
+    },
+    {
+      "backend_service": "credit-scoring-service",
+      "host": "api.scoring.local",
+      "http_status": 200,
+      "path": "/predict",
+      "request": "synthetic vector of 20 zero-valued features",
+      "response": {
+        "decision": "APPROVE",
+        "default_probability": 0.4481,
+        "model_variant": "champion",
+        "model_version": "v1.0.0"
+      }
+    }
+  ],
+  "timestamp_utc": "2026-12-27T18:49:00Z",
+  "verification_method": "HTTP Host header through kubectl port-forward to Traefik ClusterIP Service"
+}

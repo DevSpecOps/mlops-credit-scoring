@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$ProjectRoot = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
     [string]$Namespace = 'mlops-airflow-test',
@@ -74,8 +74,16 @@ function Wait-Deployment {
 }
 
 $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
-if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot '.git') -PathType Container)) {
+$gitMarker = Join-Path $ProjectRoot '.git'
+if (-not (Test-Path -LiteralPath $gitMarker)) {
     throw "ProjectRoot is not a Git repository: $ProjectRoot"
+}
+# Git linked worktrees store a .git text file pointing to the common Git dir;
+# normal clones and primary worktrees store .git as a directory. Accept both,
+# then ask Git itself to confirm that ProjectRoot is the repository root.
+$resolvedGitRoot = (& git -C $ProjectRoot rev-parse --show-toplevel 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($resolvedGitRoot) -ne $ProjectRoot) {
+    throw "Git could not resolve ProjectRoot as the repository root: $ProjectRoot"
 }
 Set-Location -LiteralPath $ProjectRoot
 

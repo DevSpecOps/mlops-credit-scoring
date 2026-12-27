@@ -1,0 +1,21 @@
+{
+  "alerting_namespace": "mlops-airflow-test",
+  "baseline_version": "airflow-integration-baseline",
+  "bucket": "credit-scoring-airflow-integration-20261227182307",
+  "checkout_mode": "clean detached checkout",
+  "cloud_resources_created": false,
+  "dag_id": "credit_scoring_retraining",
+  "dag_run_id": "airflow-integration-20261227182307",
+  "dag_schedule": "manual-only",
+  "evidence_directory": "docs/evidence/airflow-integration-20261227",
+  "generated_at": "2026-12-27T18:27:13.3053319+00:00",
+  "kubernetes_context": "docker-desktop",
+  "namespace": "mlops-airflow-test",
+  "production_resources_touched": false,
+  "promoted_model_sha256": "7796852fe217987b84f8ef58dea27d08c35041b70d4146de1286370656542b8f",
+  "promoted_version": "v20261227-3f87facb",
+  "repository_branch": null,
+  "result": "PASS",
+  "source_commit": "40b83e9fb69e083d2631a4aa1d8f006e2cf97b3f",
+  "task_states_file": "task-states.json"
+}

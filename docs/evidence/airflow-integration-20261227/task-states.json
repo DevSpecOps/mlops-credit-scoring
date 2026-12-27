@@ -1,0 +1,50 @@
+[
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T18:25:39.730956+00:00",
+    "logical_date": "",
+    "start_date": "2026-12-27T18:25:22.290691+00:00",
+    "state": "success",
+    "task_id": "detect_data_drift"
+  },
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T18:26:06.978498+00:00",
+    "logical_date": "",
+    "start_date": "2026-12-27T18:25:40.463791+00:00",
+    "state": "success",
+    "task_id": "retrain_and_quantize_model"
+  },
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T18:26:15.114723+00:00",
+    "logical_date": "",
+    "start_date": "2026-12-27T18:26:08.056877+00:00",
+    "state": "success",
+    "task_id": "validate_candidate_model"
+  },
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T18:26:18.916899+00:00",
+    "logical_date": "",
+    "start_date": "2026-12-27T18:26:16.121362+00:00",
+    "state": "success",
+    "task_id": "promote_and_register_model"
+  },
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T18:26:43.823225+00:00",
+    "logical_date": "",
+    "start_date": "2026-12-27T18:26:19.429561+00:00",
+    "state": "success",
+    "task_id": "deploy_updated_api"
+  },
+  {
+    "dag_id": "credit_scoring_retraining",
+    "end_date": "2026-12-27T18:26:52.415413+00:00",
+    "logical_date": "",
+    "start_date": "2026-12-27T18:26:44.649806+00:00",
+    "state": "success",
+    "task_id": "verify_production_endpoint"
+  }
+]

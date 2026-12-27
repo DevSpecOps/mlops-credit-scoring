@@ -37,8 +37,44 @@ data:
       working_directory: /loki/compactor
       retention_enabled: true
       delete_request_store: filesystem
+    ruler_storage:
+      backend: local
+      local:
+        directory: /etc/loki/rules
+    ruler:
+      rule_path: /tmp/scratch
+      alertmanager_url: http://mlops-monitoring-kube-prom-alertmanager.monitoring.svc.cluster.local:9093
+      enable_alertmanager_v2: true
+      ring:
+        kvstore:
+          store: inmemory
+      evaluation_interval: 30s
+      poll_interval: 30s
+      enable_api: true
     analytics:
       reporting_enabled: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-local-rules
+  namespace: monitoring
+data:
+  application-log-alerts.yaml: |
+    groups:
+      - name: credit_scoring_application_logs
+        interval: 30s
+        rules:
+          - alert: CreditScoringApplicationLogErrors
+            expr: sum(count_over_time({job="credit-scoring-k8s", environment="local"} |~ "(?i)(error|exception|traceback)" [5m])) > 5
+            for: 2m
+            labels:
+              severity: warning
+              source: loki
+              component: credit-scoring-api
+            annotations:
+              summary: "Credit scoring application errors detected in Loki"
+              description: "More than five ERROR/Exception/Traceback records were observed within five minutes and sustained for two minutes. Inspect the affected namespace, pod and container; follow the incident response runbook."
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -116,6 +152,9 @@ spec:
             - name: config
               mountPath: /etc/loki
               readOnly: true
+            - name: rules
+              mountPath: /etc/loki/rules
+              readOnly: true
             - name: data
               mountPath: /loki
             - name: tmp
@@ -127,6 +166,12 @@ spec:
             items:
               - key: local-config.yaml
                 path: local-config.yaml
+        - name: rules
+          configMap:
+            name: loki-local-rules
+            items:
+              - key: application-log-alerts.yaml
+                path: fake/application-log-alerts.yaml
         - name: data
           emptyDir:
             sizeLimit: 1Gi

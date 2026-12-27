@@ -1,0 +1,9 @@
+{
+  "ab_split": 0.2,
+  "candidate_loaded": true,
+  "champion_loaded": true,
+  "model_sha256": "7796852fe217987b84f8ef58dea27d08c35041b70d4146de1286370656542b8f",
+  "model_uri": "s3://credit-scoring-airflow-integration-20261227182307/models/releases/v20261227-3f87facb/",
+  "model_version": "v20261227-3f87facb",
+  "status": "ok"
+}
