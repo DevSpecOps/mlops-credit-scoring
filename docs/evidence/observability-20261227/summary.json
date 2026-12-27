@@ -1,0 +1,53 @@
+{
+  "alert_labels": {
+    "alertname": "CreditScoringApplicationErrors",
+    "component": "credit-scoring-api",
+    "severity": "warning",
+    "source": "loki"
+  },
+  "alertmanager_api_state": "active",
+  "alertmanager_receiver": "null",
+  "external_notifications_configured": false,
+  "grafana_datasources": [
+    {
+      "name": "Loki",
+      "type": "loki",
+      "uid": "loki-local",
+      "url": "http://loki.monitoring.svc.cluster.local:3100"
+    },
+    {
+      "name": "Loki Alert Validation",
+      "type": "loki",
+      "uid": "loki-alert-validation",
+      "url": "http://loki-ruler-validation.mlops-observability-test.svc.cluster.local:3100"
+    }
+  ],
+  "grafana_loki_range_query": "PASS",
+  "grafana_version": "13.3.2",
+  "kubernetes_context": "docker-desktop",
+  "logql_query": "{job=\"credit-scoring-log-alert-test\"} |= \"ERROR\"",
+  "loki_rule": "CreditScoringApplicationErrors",
+  "loki_rule_state_final": "firing",
+  "main_loki_restarted": false,
+  "main_loki_ruler_configuration_rollout": "NOT_APPLIED_TO_PRESERVE_EPHEMERAL_LOGS",
+  "main_loki_ruler_manifest_server_dry_run": "PASS",
+  "main_monitoring_namespace_modified": false,
+  "primary_grafana_database_reset": false,
+  "primary_grafana_secret_modified": false,
+  "production_namespace_modified": false,
+  "result": "PASS",
+  "rule_state_transitions_observed": [
+    "inactive",
+    "pending",
+    "firing"
+  ],
+  "runner_exit_code": 0,
+  "runner_log": "local-only .workstate/logs/20261227T185714Z-observability-runner-arrayfix.log",
+  "source_commit": "40b83e9fb69e083d2631a4aa1d8f006e2cf97b3f",
+  "source_worktree_dirty": true,
+  "state_transition_evidence_marker": "OBSERVABILITY-VALIDATION-e350a57f103e",
+  "synthetic_log_marker_final_runner": "OBSERVABILITY-VALIDATION-017ead744877",
+  "timestamp_utc": "2026-12-27T18:58:36.0925303Z",
+  "validation_namespace": "mlops-observability-test",
+  "yandex_cloud_resources_created": false
+}

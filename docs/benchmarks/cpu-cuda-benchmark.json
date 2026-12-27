@@ -1,7 +1,30 @@
 {
-  "timestamp": "2026-12-25T13:14:34.681478+00:00",
-  "git_commit": "7f4272e1345d444201a44f297097b6036f8b1084",
-  "git_worktree_dirty": true,
+  "timestamp": "2026-12-27T15:18:14.904948+00:00",
+  "git_commit": "40b83e9fb69e083d2631a4aa1d8f006e2cf97b3f",
+  "git_worktree_dirty": false,
+  "provenance": {
+    "benchmark_harness": "scripts/model_training/benchmark.py",
+    "generated_inputs": {
+      "dataset_generator": "scripts/data/generate_dataset.py",
+      "dataset_seed": 42,
+      "dataset_shape": {
+        "samples": 2000,
+        "features": 20
+      },
+      "model_checkpoint": "models/credit_nn.pth",
+      "model_checkpoint_versioned": true
+    },
+    "sha256": {
+      "scripts/model_training/benchmark.py": "8ac95ae66962f6e2f8cf77d6db9a2591d8f5afe19293a59392488141c80ae1a9",
+      "scripts/model_training/train_nn.py": "3bbf5f55cb7417c8985782a8b362e670fc2119613dc4ba5fdc085a1340a14d03",
+      "scripts/data/generate_dataset.py": "c7a493900da287eb9e4fed67412c9e4bc5b693a3c0856e55115dbec05e847f5c",
+      "data/processed/validation.csv": "e0223a0f955565da45138ac7e4331395c768a78f1f7ee58a5e1207b060133097",
+      "models/credit_nn.pth": "85d1912680da3279b73bd271a33a525e2543715e6f5d45bd4d4c0c806677a814",
+      "models/scaler.pkl": "5bfc6cbb0f3ac624f9432a5da805ec8c03a5d269e8948ce536bd21ae473b3014",
+      "models/model.onnx": "3194e22b90ed92717e0b721303054023165350988e3b86573d6c3cae95823fd2",
+      "models/model_quantized.onnx": "69e39292815ef4caeb45e8dc895ec20ab13b034149f8f3c5b999542447a23176"
+    }
+  },
   "environment": {
     "cpu": "x86_64",
     "gpu": "NVIDIA GeForce RTX 3060",
@@ -53,78 +76,78 @@
   "latency_by_batch_size": {
     "batch_1": {
       "pytorch_cpu": {
-        "median_ms": 0.0292,
-        "p95_ms": 0.069
+        "median_ms": 0.0316,
+        "p95_ms": 0.061
       },
       "pytorch_cuda": {
-        "median_ms": 0.2537,
-        "p95_ms": 0.5597
+        "median_ms": 0.3912,
+        "p95_ms": 1.4431
       },
       "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0071,
-        "p95_ms": 0.017
+        "median_ms": 0.0073,
+        "p95_ms": 0.0189
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0102,
-        "p95_ms": 0.0301
+        "median_ms": 0.0105,
+        "p95_ms": 0.0311
       }
     },
     "batch_16": {
       "pytorch_cpu": {
-        "median_ms": 0.062,
-        "p95_ms": 0.2118
+        "median_ms": 0.064,
+        "p95_ms": 0.1156
       },
       "pytorch_cuda": {
-        "median_ms": 0.2162,
-        "p95_ms": 0.455
+        "median_ms": 0.3041,
+        "p95_ms": 1.4108
       },
       "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0077,
-        "p95_ms": 0.0082
+        "median_ms": 0.0091,
+        "p95_ms": 0.0245
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0119,
-        "p95_ms": 0.0287
+        "median_ms": 0.0121,
+        "p95_ms": 0.0297
       }
     },
     "batch_64": {
       "pytorch_cpu": {
-        "median_ms": 0.067,
-        "p95_ms": 0.2184
+        "median_ms": 0.0514,
+        "p95_ms": 0.1355
       },
       "pytorch_cuda": {
-        "median_ms": 0.3221,
-        "p95_ms": 0.5562
+        "median_ms": 0.3047,
+        "p95_ms": 1.3048
       },
       "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.013,
-        "p95_ms": 0.0296
+        "median_ms": 0.0166,
+        "p95_ms": 0.0325
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0244,
-        "p95_ms": 0.0354
+        "median_ms": 0.0267,
+        "p95_ms": 0.0428
       }
     },
     "batch_256": {
       "pytorch_cpu": {
-        "median_ms": 0.087,
-        "p95_ms": 0.3448
+        "median_ms": 0.0919,
+        "p95_ms": 0.2369
       },
       "pytorch_cuda": {
-        "median_ms": 0.2533,
-        "p95_ms": 0.4038
+        "median_ms": 0.3461,
+        "p95_ms": 1.4601
       },
       "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0311,
-        "p95_ms": 0.0425
+        "median_ms": 0.0364,
+        "p95_ms": 0.0675
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0592,
-        "p95_ms": 0.0771
+        "median_ms": 0.0624,
+        "p95_ms": 0.1166
       }
     }
   },
@@ -132,20 +155,20 @@
     "threads_1": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0161,
-      "throughput_samples_per_sec": 397717.3
+      "total_time_sec": 0.0158,
+      "throughput_samples_per_sec": 404732.5
     },
     "threads_4": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0289,
-      "throughput_samples_per_sec": 221523.1
+      "total_time_sec": 0.0302,
+      "throughput_samples_per_sec": 211754.6
     },
     "threads_8": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0322,
-      "throughput_samples_per_sec": 198913.0
+      "total_time_sec": 0.0268,
+      "throughput_samples_per_sec": 238871.0
     }
   }
 }

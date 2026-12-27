@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-12-26T19:13:48.601932+00:00",
-  "git_commit": "d2579380fde19c9272f0092722a16f0edc729a3c",
+  "timestamp": "2026-12-27T15:18:14.904948+00:00",
+  "git_commit": "40b83e9fb69e083d2631a4aa1d8f006e2cf97b3f",
   "git_worktree_dirty": false,
   "provenance": {
     "benchmark_harness": "scripts/model_training/benchmark.py",
@@ -27,11 +27,11 @@
   },
   "environment": {
     "cpu": "x86_64",
-    "gpu": "skipped (CPU-only environment)",
-    "cuda_available": false,
-    "cuda_runtime_version": null,
-    "python_version": "3.11.18",
-    "torch_version": "2.10.0+cpu",
+    "gpu": "NVIDIA GeForce RTX 3060",
+    "cuda_available": true,
+    "cuda_runtime_version": "13.0",
+    "python_version": "3.12.3",
+    "torch_version": "2.10.0+cu130",
     "onnxruntime_version": "1.32.0",
     "onnx_gpu_provider_available": false
   },
@@ -76,66 +76,78 @@
   "latency_by_batch_size": {
     "batch_1": {
       "pytorch_cpu": {
-        "median_ms": 0.0518,
-        "p95_ms": 0.1324
+        "median_ms": 0.0316,
+        "p95_ms": 0.061
       },
-      "pytorch_cuda": null,
-      "pytorch_cuda_status": "skipped (no CUDA GPU)",
+      "pytorch_cuda": {
+        "median_ms": 0.3912,
+        "p95_ms": 1.4431
+      },
+      "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0122,
-        "p95_ms": 0.0157
+        "median_ms": 0.0073,
+        "p95_ms": 0.0189
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0207,
-        "p95_ms": 0.0269
+        "median_ms": 0.0105,
+        "p95_ms": 0.0311
       }
     },
     "batch_16": {
       "pytorch_cpu": {
         "median_ms": 0.064,
-        "p95_ms": 0.158
+        "p95_ms": 0.1156
       },
-      "pytorch_cuda": null,
-      "pytorch_cuda_status": "skipped (no CUDA GPU)",
+      "pytorch_cuda": {
+        "median_ms": 0.3041,
+        "p95_ms": 1.4108
+      },
+      "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0113,
-        "p95_ms": 0.023
+        "median_ms": 0.0091,
+        "p95_ms": 0.0245
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0165,
-        "p95_ms": 0.0226
+        "median_ms": 0.0121,
+        "p95_ms": 0.0297
       }
     },
     "batch_64": {
       "pytorch_cpu": {
-        "median_ms": 0.0724,
-        "p95_ms": 0.1366
+        "median_ms": 0.0514,
+        "p95_ms": 0.1355
       },
-      "pytorch_cuda": null,
-      "pytorch_cuda_status": "skipped (no CUDA GPU)",
+      "pytorch_cuda": {
+        "median_ms": 0.3047,
+        "p95_ms": 1.3048
+      },
+      "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.0203,
-        "p95_ms": 0.0481
+        "median_ms": 0.0166,
+        "p95_ms": 0.0325
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0309,
-        "p95_ms": 0.0634
+        "median_ms": 0.0267,
+        "p95_ms": 0.0428
       }
     },
     "batch_256": {
       "pytorch_cpu": {
-        "median_ms": 0.1003,
-        "p95_ms": 0.2666
+        "median_ms": 0.0919,
+        "p95_ms": 0.2369
       },
-      "pytorch_cuda": null,
-      "pytorch_cuda_status": "skipped (no CUDA GPU)",
+      "pytorch_cuda": {
+        "median_ms": 0.3461,
+        "p95_ms": 1.4601
+      },
+      "pytorch_cuda_status": "measured",
       "onnx_fp32_cpu": {
-        "median_ms": 0.044,
-        "p95_ms": 0.0888
+        "median_ms": 0.0364,
+        "p95_ms": 0.0675
       },
       "onnx_int8_cpu": {
-        "median_ms": 0.0582,
-        "p95_ms": 0.0774
+        "median_ms": 0.0624,
+        "p95_ms": 0.1166
       }
     }
   },
@@ -143,20 +155,20 @@
     "threads_1": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0172,
-      "throughput_samples_per_sec": 372925.1
+      "total_time_sec": 0.0158,
+      "throughput_samples_per_sec": 404732.5
     },
     "threads_4": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0192,
-      "throughput_samples_per_sec": 333775.2
+      "total_time_sec": 0.0302,
+      "throughput_samples_per_sec": 211754.6
     },
     "threads_8": {
       "requests": 200,
       "batch_size": 32,
-      "total_time_sec": 0.0205,
-      "throughput_samples_per_sec": 312251.7
+      "total_time_sec": 0.0268,
+      "throughput_samples_per_sec": 238871.0
     }
   }
 }
